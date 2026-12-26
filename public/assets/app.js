@@ -10,7 +10,7 @@ async function api(action,params={},method='GET'){
 }
 function localIso(d){const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;}
 function toNs(v){
- const m=String(v).match(/^(.*?)(?:\\.(\\d+))?(Z|[+-]\\d\\d:\\d\\d)$/);
+ const m=String(v).match(/^(.*?)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/);
  if(!m) return String(BigInt(new Date(v).getTime())*1000000n);
  const baseMs=Date.parse(m[1]+m[3]);
  const frac=BigInt(((m[2]||'')+'000000000').slice(0,9));
