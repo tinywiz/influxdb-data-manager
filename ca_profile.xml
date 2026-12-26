@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<CA>
+  <Category>Tools:Utilities</Category>
+  <Name>InfluxDB Data Manager</Name>
+  <Description>Webbaserad administration och datapunktseditor för InfluxDB 2.x.</Description>
+  <Project>https://github.com/tinywiz/influxdb-data-manager</Project>
+  <Support>https://github.com/tinywiz/influxdb-data-manager/issues</Support>
+  <Template>https://raw.githubusercontent.com/tinywiz/influxdb-data-manager/main/unraid/influxdb-data-manager.xml</Template>
+</CA>
