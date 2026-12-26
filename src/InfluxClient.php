@@ -19,7 +19,7 @@ final class InfluxClient
         $this->token = $token;
         $this->timeout = $timeout ?? max(3, min(300, (int)(getenv('INFLUX_TIMEOUT') ?: 30)));
         if (!function_exists('curl_init')) {
-            throw new RuntimeException('PHP-tillägget curl krävs för att kontakta InfluxDB.');
+            throw new RuntimeException(t('PHP-tillägget curl krävs för att kontakta InfluxDB.'));
         }
     }
 
@@ -96,7 +96,7 @@ final class InfluxClient
     {
         $fh = tmpfile();
         if ($fh === false) {
-            throw new RuntimeException('Kunde inte skapa en temporär fil för exporten.');
+            throw new RuntimeException(t('Kunde inte skapa en temporär fil för exporten.'));
         }
         $ch = curl_init($this->buildUrl('/api/v2/query', ['org' => $this->org($org)]));
         curl_setopt_array($ch, [
@@ -159,15 +159,15 @@ final class InfluxClient
     {
         $detail = trim(str_replace($this->token, '***', $curlError));
         if (str_contains(strtolower($detail), 'timed out')) {
-            return 'InfluxDB svarade inte i tid. Kontrollera URL:en, nätverket eller höj INFLUX_TIMEOUT.';
+            return t('InfluxDB svarade inte i tid. Kontrollera URL:en, nätverket eller höj INFLUX_TIMEOUT.');
         }
         if (str_contains(strtolower($detail), 'resolve host') || str_contains(strtolower($detail), 'could not resolve')) {
-            return 'Kunde inte slå upp InfluxDB-värden. Kontrollera URL:en och DNS.';
+            return t('Kunde inte slå upp InfluxDB-värden. Kontrollera URL:en och DNS.');
         }
         if (str_contains(strtolower($detail), 'refused')) {
-            return 'Kunde inte ansluta till InfluxDB: anslutningen nekades. Kontrollera URL och port.';
+            return t('Kunde inte ansluta till InfluxDB: anslutningen nekades. Kontrollera URL och port.');
         }
-        return 'Kunde inte ansluta till InfluxDB: ' . ($detail !== '' ? $detail : 'okänt nätverksfel');
+        return t('Kunde inte ansluta till InfluxDB: ') . ($detail !== '' ? $detail : t('okänt nätverksfel'));
     }
 
     private function errorMessage(int $status, string $body): string
@@ -191,10 +191,10 @@ final class InfluxClient
         $message = str_replace($this->token, '***', $message);
         $message = preg_replace('/\s+/', ' ', $message) ?? $message;
         $prefix = match ($status) {
-            401 => 'InfluxDB avvisade autentiseringen (HTTP 401). Kontrollera API-token och organisationen.',
-            403 => 'InfluxDB nekade åtkomst (HTTP 403). API-token saknar behörighet för åtgärden.',
-            404 => 'InfluxDB hittade inte resursen (HTTP 404). Kontrollera organisation, bucket och anslutning.',
-            default => 'InfluxDB svarade HTTP ' . $status . '.',
+            401 => t('InfluxDB avvisade autentiseringen (HTTP 401). Kontrollera API-token och organisationen.'),
+            403 => t('InfluxDB nekade åtkomst (HTTP 403). API-token saknar behörighet för åtgärden.'),
+            404 => t('InfluxDB hittade inte resursen (HTTP 404). Kontrollera organisation, bucket och anslutning.'),
+            default => t('InfluxDB svarade HTTP ') . $status . '.',
         };
         return $prefix . ($message !== '' ? ' ' . $message : '');
     }

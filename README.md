@@ -5,7 +5,7 @@ time-series data, correct values safely, move or copy points, import/export
 CSV/JSON and keep an audit trail – with authentication, roles and encrypted
 credential storage.
 
-Version 1.1.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
+Version 1.2.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
 
 > This tool can change and delete production data. Every mutation is shown as a
 > server-side preview before it can be applied. Read
@@ -34,6 +34,11 @@ Version 1.1.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · 
   type. Data is processed in bounded time windows, validated by per-field
   counts and a SHA-256 checksum, then explicitly activated. The old measurement
   is only removed after a typed-name confirmation.
+- **Swedish and English UI**: switch language from the navbar or sign-in page.
+  The choice is stored per user and in a cookie; `APP_LANGUAGE` sets a server
+  default and browser `Accept-Language` is used on first visit. Static pages,
+  JavaScript messages, validation errors, operation warnings and the rebuild
+  workflow are localised.
 - **Correct InfluxDB point semantics**: a point is identified by measurement,
   tag set and timestamp. Editing a field overwrites only that field; deleting
   or moving a point covers every field of the point. Destination collisions
@@ -119,8 +124,8 @@ docker run -d --name influxdb-data-manager --restart unless-stopped \
   ghcr.io/tinywiz/influxdb-data-manager:latest
 ```
 
-Tags published by the workflow: `latest` (main / releases), `v1.1.0` (release
-tag), `1.1.0`, `1.1`, plus branch and `sha-` tags. Use a pinned version tag for
+Tags published by the workflow: `latest` (main / releases), `v1.2.0` (release
+tag), `1.2.0`, `1.2`, plus branch and `sha-` tags. Use a pinned version tag for
 reproducible deployments.
 
 ## Configuration
@@ -132,6 +137,7 @@ defaults.
 |---|---|---|
 | `APP_KEY` | generated file | Secret used to encrypt InfluxDB API tokens. If empty, `storage/app.key` is generated with `0600` permissions. **Changing it makes existing encrypted tokens unreadable.** Keep it out of git and back it up separately. |
 | `APP_TIMEZONE` | `Europe/Stockholm` | Timezone for PHP date handling. Timestamps are transmitted and stored in UTC. |
+| `APP_LANGUAGE` | browser preference | Initial UI language: `sv` or `en`. A signed-in user's saved choice, the `idm_locale` cookie and `?lang=sv|en` take precedence. Falls back to Swedish. |
 | `TRUST_PROXY` | `false` | Trust `X-Forwarded-Proto` from a reverse proxy. Set `true` only when a trusted proxy overwrites that header; it is needed for `Secure` cookies behind TLS termination. |
 | `APP_DATA_DIR` | `storage` / `/var/www/html/storage` | Persistent application data directory. |
 | `SESSION_IDLE` | `43200` | Sliding session idle lifetime in seconds (absolute maximum is 7 days). |
@@ -186,6 +192,22 @@ php bin/admin.php clear-throttle admin
 ```
 
 Passwords can be supplied as an argument or are generated and printed once.
+
+### Language
+
+The interface is available in **Swedish** (the source language) and **English**.
+Use the **SV / EN** buttons in the top navigation bar or on the sign-in page.
+The choice is stored in a one-year `idm_locale` cookie; when signed in it is
+also saved in `user_settings`, so it follows the user to another browser after
+login. `?lang=en` or `?lang=sv` can also be used to select a language directly.
+
+Without a saved choice the app checks `APP_LANGUAGE` (`sv` or `en`) and then
+the browser's `Accept-Language` header, falling back to Swedish. The
+translation catalog is `src/locales/en.json`; Swedish source strings are the
+translation keys. Translation covers server-rendered text, JavaScript labels
+and confirmations, API validation errors, preview warnings and the migration
+workflow. Log messages and audit action identifiers are intentionally not
+translated. Raw measurement, field, tag and value data is never translated.
 
 ## Using the app
 
@@ -561,7 +583,7 @@ Repository layout:
 | `public/api.php` | JSON API router (`?action=…`) |
 | `public/healthz.php` | Unauthenticated health check (no secrets) |
 | `templates/` | PHP HTML templates for auth and the app |
-| `src/` | Auth, database, crypto, Influx client, Flux CSV parser, query service, preview/operation engine, imports, backups |
+| `src/` | Auth, database, crypto, Influx client, Flux CSV parser, query service, preview/operation engine, imports, backups, i18n and `src/locales/en.json` |
 | `public/assets/` | App JS/CSS, vendored frontend libraries, icon |
 | `tests/` | Unit, mock integration, real-Influx suite, fixture, Docker smoke script |
 | `docker/` | PHP/Apache config and entrypoint used by the image |
@@ -623,8 +645,9 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
 
 ## Version history
 
-See [CHANGELOG.md](CHANGELOG.md). **1.1.0** adds guarded measurement rebuilds
-for field-type migration; 1.0.0 was the first stable release.
+See [CHANGELOG.md](CHANGELOG.md). **1.2.0** adds a Swedish/English localisation
+layer and language selector. 1.1.0 added guarded measurement rebuilds for
+field-type migration; 1.0.0 was the first stable release.
 
 ## License
 

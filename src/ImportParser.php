@@ -18,15 +18,15 @@ final class ImportParser
     public static function parse(string $format, string $data): array
     {
         if (strlen($data) > self::MAX_BYTES) {
-            throw new InvalidArgumentException('Importfilen är för stor (max 5 MB). Dela upp den i mindre filer.');
+            throw new InvalidArgumentException(t('Importfilen är för stor (max 5 MB). Dela upp den i mindre filer.'));
         }
         if (strlen($data) === 0) {
-            throw new InvalidArgumentException('Importfilen är tom.');
+            throw new InvalidArgumentException(t('Importfilen är tom.'));
         }
         return match (strtolower(trim($format))) {
             'csv' => self::parseCsv($data),
             'json' => self::parseJson($data),
-            default => throw new InvalidArgumentException('Importformatet måste vara csv eller json.'),
+            default => throw new InvalidArgumentException(t('Importformatet måste vara csv eller json.')),
         };
     }
 
@@ -38,14 +38,14 @@ final class ImportParser
         }
         $handle = fopen('php://temp', 'r+');
         if ($handle === false) {
-            throw new RuntimeException('Kunde inte läsa importfilen.');
+            throw new RuntimeException(t('Kunde inte läsa importfilen.'));
         }
         fwrite($handle, $data);
         rewind($handle);
         try {
             $header = fgetcsv($handle, null, ',', '"', '');
             if ($header === false || $header === [null] || count($header) === 0) {
-                throw new InvalidArgumentException('CSV-filen saknar rubrikrad.');
+                throw new InvalidArgumentException(t('CSV-filen saknar rubrikrad.'));
             }
             $map = [];
             $reservedSeen = [];
@@ -58,21 +58,21 @@ final class ImportParser
                 $candidate = strtolower(ltrim($raw, '_'));
                 if (in_array($candidate, self::RESERVED, true)) {
                     if (isset($reservedSeen[$candidate])) {
-                        throw new InvalidArgumentException("Kolumnen \"$raw\" förekommer flera gånger i CSV-rubriken.");
+                        throw new InvalidArgumentException(t('Kolumnen "{column}" förekommer flera gånger i CSV-rubriken.', ['column' => $raw]));
                     }
                     $reservedSeen[$candidate] = $index;
                     $map[$candidate] = $index;
                 } else {
                     $key = validate_tag_key($raw);
                     if (isset($tagColumns[$key])) {
-                        throw new InvalidArgumentException("Taggkolumnen \"$key\" förekommer flera gånger i CSV-rubriken.");
+                        throw new InvalidArgumentException(t('Taggkolumnen "{column}" förekommer flera gånger i CSV-rubriken.', ['column' => $key]));
                     }
                     $tagColumns[$key] = $index;
                 }
             }
             foreach (['time', 'measurement', 'field', 'value'] as $required) {
                 if (!isset($map[$required])) {
-                    throw new InvalidArgumentException("CSV-filen måste innehålla kolumnen \"$required\".");
+                    throw new InvalidArgumentException(t('CSV-filen måste innehålla kolumnen "{column}".', ['column' => $required]));
                 }
             }
             $rows = [];
@@ -93,7 +93,9 @@ final class ImportParser
                     continue;
                 }
                 if (count($row) !== count($header)) {
-                    throw new InvalidArgumentException("CSV-rad $line har fel antal kolumner (" . count($row) . ' istället för ' . count($header) . ').');
+                    throw new InvalidArgumentException(t('CSV-rad {line} har fel antal kolumner ({actual} istället för {expected}).', [
+                        'line' => $line, 'actual' => count($row), 'expected' => count($header),
+                    ]));
                 }
                 $get = static fn(string $name): string => isset($map[$name]) ? (string)($row[$map[$name]] ?? '') : '';
                 try {
@@ -106,14 +108,14 @@ final class ImportParser
                         $type = guess_type_from_value($valueRaw);
                     }
                     if (!in_array($type, ValueTransformer::TYPES, true)) {
-                        throw new InvalidArgumentException("Okänd datatyp \"$type\".");
+                        throw new InvalidArgumentException(t('Okänd datatyp "{type}".', ['type' => $type]));
                     }
                     $value = $type === 'string' ? $valueRaw : coerce_typed_value($valueRaw, $type);
                     $tags = [];
                     if (isset($map['tags']) && trim($get('tags')) !== '') {
                         $decoded = json_decode($get('tags'), true);
                         if (!is_array($decoded)) {
-                            throw new InvalidArgumentException('Kolumnen tags måste innehålla ett JSON-objekt.');
+                            throw new InvalidArgumentException(t('Kolumnen tags måste innehålla ett JSON-objekt.'));
                         }
                         $tags = self::normalizeTags($decoded);
                     }
@@ -132,14 +134,14 @@ final class ImportParser
                         'tags' => $tags,
                     ];
                 } catch (InvalidArgumentException $e) {
-                    throw new InvalidArgumentException("CSV-rad $line: " . $e->getMessage());
+                    throw new InvalidArgumentException(t('CSV-rad {line}: ', ['line' => $line]) . $e->getMessage());
                 }
                 if (count($rows) > self::MAX_FIELDS) {
-                    throw new InvalidArgumentException('Importen innehåller fler än ' . self::MAX_FIELDS . ' field-värden. Dela upp den.');
+                    throw new InvalidArgumentException(t('Importen innehåller fler än ') . self::MAX_FIELDS . t(' field-värden. Dela upp den.'));
                 }
             }
             if ($rows === []) {
-                throw new InvalidArgumentException('CSV-filen innehåller inga datarader.');
+                throw new InvalidArgumentException(t('CSV-filen innehåller inga datarader.'));
             }
             return $rows;
         } finally {
@@ -153,10 +155,10 @@ final class ImportParser
         try {
             $decoded = json_decode($data, true, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         } catch (JsonException $e) {
-            throw new InvalidArgumentException('Ogiltig JSON: ' . $e->getMessage());
+            throw new InvalidArgumentException(t('Ogiltig JSON: ') . $e->getMessage());
         }
         if (!is_array($decoded)) {
-            throw new InvalidArgumentException('JSON-importen måste innehålla en lista med rader eller punkter.');
+            throw new InvalidArgumentException(t('JSON-importen måste innehålla en lista med rader eller punkter.'));
         }
         if (isset($decoded['rows']) && is_array($decoded['rows'])) {
             $decoded = $decoded['rows'];
@@ -170,7 +172,7 @@ final class ImportParser
         foreach ($decoded as $i => $item) {
             $number = $i + 1;
             if (!is_array($item)) {
-                throw new InvalidArgumentException("JSON-post $number är inte ett objekt.");
+                throw new InvalidArgumentException(t('JSON-post {number} är inte ett objekt.', ['number' => $number]));
             }
             try {
                 if (array_key_exists('fields', $item) && is_array($item['fields'])) {
@@ -179,14 +181,14 @@ final class ImportParser
                     $rows[] = self::normalizeRow($item);
                 }
             } catch (InvalidArgumentException $e) {
-                throw new InvalidArgumentException("JSON-post $number: " . $e->getMessage());
+                throw new InvalidArgumentException(t('JSON-post {number}: ', ['number' => $number]) . $e->getMessage());
             }
             if (count($rows) > self::MAX_FIELDS) {
-                throw new InvalidArgumentException('Importen innehåller fler än ' . self::MAX_FIELDS . ' field-värden. Dela upp den.');
+                throw new InvalidArgumentException(t('Importen innehåller fler än ') . self::MAX_FIELDS . t(' field-värden. Dela upp den.'));
             }
         }
         if ($rows === []) {
-            throw new InvalidArgumentException('JSON-filen innehåller inga datarader.');
+            throw new InvalidArgumentException(t('JSON-filen innehåller inga datarader.'));
         }
         return $rows;
     }
@@ -212,20 +214,20 @@ final class ImportParser
         $type = self::pick($item, 'type');
         $tags = self::pick($item, 'tags');
         if (!is_string($timeRaw) || !is_string($measurement) || !is_string($field)) {
-            throw new InvalidArgumentException('time, measurement och field måste vara strängar.');
+            throw new InvalidArgumentException(t('time, measurement och field måste vara strängar.'));
         }
         if ($value === null) {
-            throw new InvalidArgumentException('value saknas.');
+            throw new InvalidArgumentException(t('value saknas.'));
         }
         if (is_array($value) || is_object($value)) {
-            throw new InvalidArgumentException('value måste vara en enkel datatyp.');
+            throw new InvalidArgumentException(t('value måste vara en enkel datatyp.'));
         }
         if ($type === null || $type === '') {
             $type = self::inferJsonType($value);
         }
         $type = strtolower((string)$type);
         if (!in_array($type, ValueTransformer::TYPES, true)) {
-            throw new InvalidArgumentException("Okänd datatyp \"$type\".");
+            throw new InvalidArgumentException(t('Okänd datatyp "{type}".', ['type' => $type]));
         }
         $value = coerce_typed_value($value, $type);
         return [
@@ -245,7 +247,7 @@ final class ImportParser
         $measurement = self::pick($item, 'measurement');
         $tags = self::pick($item, 'tags');
         if (!is_string($time) || !is_string($measurement)) {
-            throw new InvalidArgumentException('time och measurement måste vara strängar.');
+            throw new InvalidArgumentException(t('time och measurement måste vara strängar.'));
         }
         $time = ns_to_rfc3339(rfc3339_to_ns(trim($time)));
         $measurement = validate_measurement($measurement);
@@ -261,11 +263,11 @@ final class ImportParser
                 $type = self::inferJsonType($value);
             }
             if ($value === null || is_array($value) || is_object($value)) {
-                throw new InvalidArgumentException("Ogiltigt värde för field \"$field\".");
+                throw new InvalidArgumentException(t('Ogiltigt värde för field "{field}".', ['field' => $field]));
             }
             $type = strtolower((string)$type);
             if (!in_array($type, ValueTransformer::TYPES, true)) {
-                throw new InvalidArgumentException("Okänd datatyp \"$type\" för field \"$field\".");
+                throw new InvalidArgumentException(t('Okänd datatyp "{type}" för field "{field}".', ['type' => $type, 'field' => $field]));
             }
             $rows[] = [
                 'time' => $time,
@@ -277,7 +279,7 @@ final class ImportParser
             ];
         }
         if ($rows === []) {
-            throw new InvalidArgumentException('Punkten saknar field-värden.');
+            throw new InvalidArgumentException(t('Punkten saknar field-värden.'));
         }
         return $rows;
     }
@@ -306,7 +308,7 @@ final class ImportParser
                 continue;
             }
             if (is_array($v) || is_object($v)) {
-                throw new InvalidArgumentException("Taggvärdet för \"$k\" måste vara en enkel datatyp.");
+                throw new InvalidArgumentException(t('Taggvärdet för "{key}" måste vara en enkel datatyp.', ['key' => $k]));
             }
             if (is_bool($v)) {
                 $v = $v ? 'true' : 'false';
@@ -314,7 +316,7 @@ final class ImportParser
             $out[$k] = self::validateTagValue((string)$v);
         }
         if (count($out) > $max) {
-            throw new InvalidArgumentException('För många taggar (max ' . $max . ').');
+            throw new InvalidArgumentException(t('För många taggar (max ') . $max . ').');
         }
         return $out;
     }
@@ -322,7 +324,7 @@ final class ImportParser
     private static function validateTagValue(string $value): string
     {
         if (strlen($value) > 500 || preg_match('/[\x00-\x1F\x7F]/', $value)) {
-            throw new InvalidArgumentException('Ogiltigt taggvärde.');
+            throw new InvalidArgumentException(t('Ogiltigt taggvärde.'));
         }
         return $value;
     }
@@ -347,7 +349,7 @@ final class ImportParser
             }
             if (isset($points[$key]['fields'][$row['field']])) {
                 throw new InvalidArgumentException(
-                    'Fältet "' . $row['field'] . '" förekommer flera gånger för samma datapunkt (rad ' . ($i + 1) . '). Ta bort dubbletten.'
+                    t('Fältet "') . $row['field'] . t('" förekommer flera gånger för samma datapunkt (rad ') . ($i + 1) . t('). Ta bort dubbletten.')
                 );
             }
             $points[$key]['fields'][$row['field']] = ['field' => $row['field'], 'value' => $row['value'], 'type' => $row['type']];

@@ -13,11 +13,11 @@ final class ValueTransformer
     public static function apply(mixed $value, string $type, string $operation, mixed $operand = null, ?string $targetType = null): array
     {
         if (!in_array($operation, self::OPERATIONS, true)) {
-            throw new InvalidArgumentException('Okänd åtgärd.');
+            throw new InvalidArgumentException(t('Okänd åtgärd.'));
         }
         if ($targetType !== null && $targetType !== '') {
             if (!in_array($targetType, self::TYPES, true)) {
-                throw new InvalidArgumentException('Okänd datatyp.');
+                throw new InvalidArgumentException(t('Okänd datatyp.'));
             }
         } else {
             $targetType = null;
@@ -28,30 +28,30 @@ final class ValueTransformer
 
         if ($operation === 'set') {
             if ($targetType === null) {
-                throw new InvalidArgumentException('Välj datatyp för det nya värdet.');
+                throw new InvalidArgumentException(t('Välj datatyp för det nya värdet.'));
             }
             return ['value' => coerce_typed_value($operand, $targetType), 'type' => $targetType];
         }
 
         if ($operation === 'convert') {
             if ($targetType === null) {
-                throw new InvalidArgumentException('Välj vilken datatyp värdet ska konverteras till.');
+                throw new InvalidArgumentException(t('Välj vilken datatyp värdet ska konverteras till.'));
             }
             return ['value' => coerce_typed_value($value, $targetType), 'type' => $targetType];
         }
 
         if (!in_array($type, ['float', 'int', 'uint'], true)) {
-            throw new InvalidArgumentException('Numeriska operationer kan bara användas på float-, integer- eller unsigned integer-värden.');
+            throw new InvalidArgumentException(t('Numeriska operationer kan bara användas på float-, integer- eller unsigned integer-värden.'));
         }
         if (is_bool($operand) || $operand === null || !is_numeric($operand) || !is_finite((float)$operand)) {
-            throw new InvalidArgumentException('Ange ett giltigt numeriskt värde för åtgärden.');
+            throw new InvalidArgumentException(t('Ange ett giltigt numeriskt värde för åtgärden.'));
         }
         if ($operation === 'divide' && (float)$operand == 0.0) {
-            throw new InvalidArgumentException('Det går inte att dividera med noll.');
+            throw new InvalidArgumentException(t('Det går inte att dividera med noll.'));
         }
         $targetType ??= $type;
         if (!in_array($targetType, self::TYPES, true)) {
-            throw new InvalidArgumentException('Ogiltig måltyp.');
+            throw new InvalidArgumentException(t('Ogiltig måltyp.'));
         }
 
         $numeric = (float)$value;
@@ -63,7 +63,7 @@ final class ValueTransformer
             'subtract' => $numeric - $op,
         };
         if (!is_finite($result)) {
-            throw new InvalidArgumentException('Beräkningen gav ett oändligt eller ogiltigt värde.');
+            throw new InvalidArgumentException(t('Beräkningen gav ett oändligt eller ogiltigt värde.'));
         }
         if ($targetType === 'float') {
             return ['value' => $result, 'type' => 'float'];
@@ -72,21 +72,21 @@ final class ValueTransformer
             return ['value' => (string)$result, 'type' => 'string'];
         }
         if ($targetType === 'bool') {
-            throw new InvalidArgumentException('En numerisk operation kan inte ge en boolean utan en explicit konvertering.');
+            throw new InvalidArgumentException(t('En numerisk operation kan inte ge en boolean utan en explicit konvertering.'));
         }
         // int / uint: require a whole number and enforce the 64-bit type range.
         if (abs($result - round($result)) > 1e-9) {
-            throw new InvalidArgumentException("Resultatet $result är inte ett heltal. Välj datatypen Float för att tillåta decimaler.");
+            throw new InvalidArgumentException(t('Resultatet {result} är inte ett heltal. Välj datatypen Float för att tillåta decimaler.', ['result' => $result]));
         }
         $rounded = round($result);
         if ($targetType === 'uint' && $rounded < 0) {
-            throw new InvalidArgumentException('Ett unsigned integer-värde kan inte vara negativt.');
+            throw new InvalidArgumentException(t('Ett unsigned integer-värde kan inte vara negativt.'));
         }
         if ($targetType === 'int' && ($rounded > 9223372036854775807 || $rounded < -9223372036854775808)) {
-            throw new InvalidArgumentException('Resultatet ligger utanför 64-bitarsomfånget för Integer.');
+            throw new InvalidArgumentException(t('Resultatet ligger utanför 64-bitarsomfånget för Integer.'));
         }
         if ($targetType === 'uint' && $rounded > 18446744073709551615) {
-            throw new InvalidArgumentException('Resultatet ligger utanför 64-bitarsomfånget för Unsigned integer.');
+            throw new InvalidArgumentException(t('Resultatet ligger utanför 64-bitarsomfånget för Unsigned integer.'));
         }
         if (is_float($rounded) && $rounded >= 9223372036854775808) {
             return ['value' => sprintf('%.0f', $rounded), 'type' => 'uint'];

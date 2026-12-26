@@ -60,43 +60,43 @@ final class BackupService
     {
         $envelope = json_decode($backupJson, true);
         if (!is_array($envelope) || ($envelope['format'] ?? '') !== self::FORMAT || (int)($envelope['version'] ?? 0) !== 1) {
-            throw new InvalidArgumentException('Filen är inte en giltig InfluxDB Data Manager-backup.');
+            throw new InvalidArgumentException(t('Filen är inte en giltig InfluxDB Data Manager-backup.'));
         }
         $encrypted = $envelope['encrypted_payload'] ?? null;
         if (!is_array($encrypted)) {
-            throw new InvalidArgumentException('Backupen saknar krypterad data.');
+            throw new InvalidArgumentException(t('Backupen saknar krypterad data.'));
         }
         $plain = Crypto::decryptWithPassword($encrypted, $passphrase);
         try {
             $payload = json_decode($plain, true, 512, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
-            throw new InvalidArgumentException('Backupen är skadad.');
+            throw new InvalidArgumentException(t('Backupen är skadad.'));
         }
         if (!is_array($payload) || ($payload['format'] ?? '') !== self::PAYLOAD_FORMAT) {
-            throw new InvalidArgumentException('Backupens innehåll har ett okänt format.');
+            throw new InvalidArgumentException(t('Backupens innehåll har ett okänt format.'));
         }
         $backupSchema = (int)($payload['schema_version'] ?? 0);
         if (!in_array($backupSchema, [1, Database::SCHEMA_VERSION], true)) {
-            throw new InvalidArgumentException('Backupen skapades av en annan schema-version och kan inte återställas av den här versionen.');
+            throw new InvalidArgumentException(t('Backupen skapades av en annan schema-version och kan inte återställas av den här versionen.'));
         }
         $users = $payload['users'] ?? null;
         $connections = $payload['connections'] ?? null;
         $settings = $payload['user_settings'] ?? null;
         if (!is_array($users) || !is_array($connections) || !is_array($settings) || count($users) === 0) {
-            throw new InvalidArgumentException('Backupen saknar användare, anslutningar eller inställningar.');
+            throw new InvalidArgumentException(t('Backupen saknar användare, anslutningar eller inställningar.'));
         }
         $cleanUsers = [];
         $userIds = [];
         foreach ($users as $u) {
             if (!is_array($u)) {
-                throw new InvalidArgumentException('Backupen innehåller en ogiltig användare.');
+                throw new InvalidArgumentException(t('Backupen innehåller en ogiltig användare.'));
             }
             $id = (int)($u['id'] ?? 0);
             $username = (string)($u['username'] ?? '');
             $role = (string)($u['role'] ?? '');
             $hash = (string)($u['password_hash'] ?? '');
             if ($id <= 0 || $username === '' || !isset(Auth::ROLES[$role]) || $hash === '' || isset($userIds[$id])) {
-                throw new InvalidArgumentException('Backupen innehåller en ogiltig eller dubblerad användare.');
+                throw new InvalidArgumentException(t('Backupen innehåller en ogiltig eller dubblerad användare.'));
             }
             $userIds[$id] = true;
             $cleanUsers[] = [$id, $username, $hash, $role, (int)($u['created_at'] ?? time()), (int)($u['updated_at'] ?? time()), isset($u['last_login_at']) && $u['last_login_at'] !== null ? (int)$u['last_login_at'] : null];
@@ -105,18 +105,18 @@ final class BackupService
         $connectionIds = [];
         foreach ($connections as $c) {
             if (!is_array($c)) {
-                throw new InvalidArgumentException('Backupen innehåller en ogiltig anslutning.');
+                throw new InvalidArgumentException(t('Backupen innehåller en ogiltig anslutning.'));
             }
             $id = (int)($c['id'] ?? 0);
             $name = trim((string)($c['name'] ?? ''));
             $token = (string)($c['token'] ?? '');
             if ($id <= 0 || $name === '' || $name === '' || $token === '' || isset($connectionIds[$id])) {
-                throw new InvalidArgumentException('Backupen innehåller en ogiltig eller dubblerad anslutning.');
+                throw new InvalidArgumentException(t('Backupen innehåller en ogiltig eller dubblerad anslutning.'));
             }
             try {
                 $url = ConnectionService::validateUrl((string)($c['url'] ?? ''));
             } catch (InvalidArgumentException $e) {
-                throw new InvalidArgumentException('Ogiltig URL i backupen: ' . $e->getMessage());
+                throw new InvalidArgumentException(t('Ogiltig URL i backupen: ') . $e->getMessage());
             }
             $connectionIds[$id] = true;
             $cleanConnections[] = [
@@ -183,7 +183,7 @@ final class BackupService
         $quoted = $pdo->quote($path);
         $pdo->exec('VACUUM INTO ' . $quoted);
         if (!is_file($path)) {
-            throw new RuntimeException('Kunde inte skapa SQLite-backup.');
+            throw new RuntimeException(t('Kunde inte skapa SQLite-backup.'));
         }
         @chmod($path, 0600);
         return $path;

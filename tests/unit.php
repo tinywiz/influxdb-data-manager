@@ -287,5 +287,27 @@ TestRunner::test('Schema v1 database upgrades to v2 and creates rebuild_jobs', f
     t_true($pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='rebuild_jobs'")->fetchColumn() !== false);
 });
 
+TestRunner::test('English localization catalog translates messages, HTML and attributes', function (): void {
+    $prop = new ReflectionProperty(I18n::class, 'current');
+    $old = $prop->getValue();
+    $prop->setValue(null, 'en');
+    try {
+        t_same('Explore', t('Utforska'));
+        t_same('Invalid value for Field.', I18n::translate('Ogiltigt värde för {label}.', ['label' => 'Field']));
+        t_same('Explore', I18n::forClient()['Utforska'] ?? null);
+        $html = I18n::localizeHtml(
+            '<!doctype html><html lang="sv"><head><meta charset="utf-8"><title>Logga in</title></head><body>'
+            . '<button aria-label="Stäng">Utforska</button><pre>Utforska</pre></body></html>'
+        );
+        t_contains('<html lang="en">', $html);
+        t_contains('>Explore</button>', $html);
+        t_contains('aria-label="Close"', $html);
+        t_contains('<pre>Utforska</pre>', $html);
+    } finally {
+        $prop->setValue(null, $old);
+    }
+    t_same('Utforska', t('Utforska'));
+});
+
 t_rmdir_recursive($tmp);
 TestRunner::summary();

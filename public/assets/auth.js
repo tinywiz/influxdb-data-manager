@@ -6,6 +6,25 @@
   var csrf = document.querySelector('meta[name="csrf-token"]').content;
   var alertBox = document.getElementById('authAlert');
   var button = document.getElementById('authSubmit');
+  var I18N = {};
+  var localeReady = fetch('api.php?action=locale', {
+    credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+  }).then(function (res) { return res.json(); }).then(function (data) {
+    if (data && data.locale) {
+      document.documentElement.lang = data.locale;
+      I18N = (data.strings && typeof data.strings === 'object') ? data.strings : {};
+    }
+  }).catch(function () { /* Swedish source text remains usable */ });
+
+  function T(text, params) {
+    var out = Object.prototype.hasOwnProperty.call(I18N, text) ? I18N[text] : text;
+    if (params) {
+      Object.keys(params).forEach(function (key) {
+        out = out.split('{' + key + '}').join(String(params[key]));
+      });
+    }
+    return out;
+  }
 
   function showError(message) {
     alertBox.textContent = message;
@@ -14,19 +33,20 @@
 
   form.addEventListener('submit', async function (ev) {
     ev.preventDefault();
+    await localeReady;
     alertBox.classList.add('d-none');
     var username = document.getElementById('authUsername').value.trim();
     var password = document.getElementById('authPassword').value;
     if (mode === 'setup') {
       var confirm = document.getElementById('authPasswordConfirm').value;
       if (password !== confirm) {
-        showError('Lösenorden matchar inte.');
+        showError(T('Lösenorden matchar inte.'));
         return;
       }
     }
     button.disabled = true;
     var original = button.textContent;
-    button.textContent = 'Arbetar…';
+    button.textContent = T('Arbetar…');
     try {
       var action = mode === 'setup' ? 'setup' : 'login';
       var res = await fetch('api.php?action=' + action, {
@@ -39,12 +59,12 @@
       try {
         data = await res.json();
       } catch (e) {
-        throw new Error('Ogiltigt svar från servern (HTTP ' + res.status + ').');
+        throw new Error(T('Ogiltigt svar från servern (HTTP {status}).', { status: res.status }));
       }
-      if (!res.ok || data.error) throw new Error(data.error || 'Något gick fel.');
+      if (!res.ok || data.error) throw new Error(data.error || T('Något gick fel.'));
       window.location.reload();
     } catch (e) {
-      showError(e.message || 'Något gick fel.');
+      showError(e.message || T('Något gick fel.'));
       button.disabled = false;
       button.textContent = original;
     }

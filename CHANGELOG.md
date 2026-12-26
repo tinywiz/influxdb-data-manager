@@ -3,6 +3,37 @@
 All notable changes to InfluxDB Data Manager are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] – 2026-12-26
+
+### Added
+
+- Full **English localisation** alongside the Swedish source interface.
+  Language links (`SV` / `EN`) live in the navbar and on the sign-in/setup
+  page. The choice is stored in a one-year `idm_locale` cookie and, for signed
+  in users, in `user_settings`; `?lang=sv|en` selects a language directly.
+- The i18n layer translates server-rendered pages (including attributes),
+  JavaScript labels, confirmations and validation messages, API errors,
+  operation/preview warnings and the rebuild workflow. Raw measurement, field,
+  tag and value data is never translated; code examples and audit action
+  identifiers remain untouched.
+- `APP_LANGUAGE` (`sv` or `en`) sets the initial server default, and the
+  browser `Accept-Language` header is honoured when no choice is saved.
+  Precedence: URL language → signed-in user setting → cookie → server
+  default → browser language → Swedish.
+- `src/locales/en.json` translation catalog with English text for the UI and
+  server messages. New unit and HTTP integration coverage checks the language
+  switch, translated pages/attributes, API/preview messages and the persisted
+  user preference. The Docker Compose, `.env.example` and Unraid templates
+  expose `APP_LANGUAGE`.
+
+### Notes
+
+- The database schema stays at v2; no migration is required from 1.1.0.
+- With no saved choice, `APP_LANGUAGE` is checked first and then the browser
+  `Accept-Language`; Swedish is the fallback. The first request may therefore
+  select English for an English browser, while an existing saved preference
+  always wins.
+
 ## [1.1.0] – 2026-12-26
 
 ### Added
@@ -146,5 +177,6 @@ preview with a hardened, installable and testable administration tool.
 - Browser UI has no full automated browser test in CI; the HTTP API, core PHP
   logic and real Docker start/restart are covered by automated tests.
 
+[1.2.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.2.0
 [1.1.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.1.0
 [1.0.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.0.0

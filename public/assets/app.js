@@ -11,6 +11,39 @@
   const isAdmin = body.dataset.isAdmin === '1';
   const currentUserId = Number(body.dataset.userId || 0);
   let csrf = meta('csrf-token');
+  let LOCALE = 'sv';
+  let I18N = {};
+
+  function T(text, params) {
+    let out = Object.prototype.hasOwnProperty.call(I18N, text) ? I18N[text] : text;
+    if (params) {
+      Object.keys(params).forEach(function (key) {
+        out = out.split('{' + key + '}').join(String(params[key]));
+      });
+    }
+    return out;
+  }
+
+  async function loadLocaleData() {
+    try {
+      const res = await fetch('api.php?action=locale', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.locale) {
+        LOCALE = data.locale;
+        I18N = (data.strings && typeof data.strings === 'object') ? data.strings : {};
+        document.documentElement.lang = LOCALE;
+      }
+    } catch (e) { /* template language still applies */ }
+  }
+
+  function bindLanguageLinks() {
+    document.querySelectorAll('a[hreflang]').forEach(function (link) {
+      link.addEventListener('click', function () {
+        if (window.location.hash) link.href = link.href.replace(/#.*$/, '') + window.location.hash;
+      });
+    });
+  }
 
   const state = {
     connections: [],
@@ -120,11 +153,12 @@
 
   function notify(message, type, delay) {
     type = type || 'info';
+    message = T(message);
     const el = document.createElement('div');
     el.className = 'toast align-items-center text-bg-' + type + ' border-0';
     el.setAttribute('role', 'alert');
     el.innerHTML = '<div class="d-flex"><div class="toast-body">' + esc(message) + '</div>' +
-      '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Stäng"></button></div>';
+      '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="' + esc(T('Stäng')) + '"></button></div>';
     $('toastArea').appendChild(el);
     const toast = new bootstrap.Toast(el, { delay: delay || (type === 'danger' ? 12000 : 6000) });
     el.addEventListener('hidden.bs.toast', function () { el.remove(); });
@@ -139,7 +173,7 @@
   function busy(on, text) {
     if (on) {
       busyDepth++;
-      $('busyText').textContent = text || 'Arbetar…';
+      $('busyText').textContent = T(text || T('Arbetar…'));
       $('busyOverlay').classList.remove('d-none');
     } else {
       busyDepth = Math.max(0, busyDepth - 1);
@@ -179,10 +213,10 @@
     try { data = await res.json(); } catch (e) { /* handled below */ }
     if (res.status === 401) {
       window.location.reload();
-      throw new Error('Din inloggning har gått ut.');
+      throw new Error(T('Din inloggning har gått ut.'));
     }
-    if (!data) throw new Error('Ogiltigt svar från servern (HTTP ' + res.status + ').');
-    if (!res.ok || data.error) throw new Error(data.error || ('Något gick fel (HTTP ' + res.status + ').'));
+    if (!data) throw new Error(T('Ogiltigt svar från servern (HTTP {status}).', { status: res.status }));
+    if (!res.ok || data.error) throw new Error(data.error || T('Något gick fel (HTTP {status}).', { status: res.status }));
     return data;
   }
 
@@ -199,11 +233,11 @@
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'Accept': 'application/json, application/octet-stream' },
       body: JSON.stringify(params || {})
     });
-    if (res.status === 401) { window.location.reload(); throw new Error('Inloggningen har gått ut.'); }
+    if (res.status === 401) { window.location.reload(); throw new Error(T('Inloggningen har gått ut.')); }
     const ct = (res.headers.get('Content-Type') || '').toLowerCase();
     const isDownload = (res.headers.get('Content-Disposition') || '').toLowerCase().indexOf('attachment') === 0;
     if (!res.ok || (ct.indexOf('application/json') === 0 && !isDownload)) {
-      let message = 'Nedladdningen misslyckades (HTTP ' + res.status + ').';
+      let message = T('Nedladdningen misslyckades (HTTP {status}).', { status: res.status });
       try { const j = await res.json(); if (j && j.error) message = j.error; } catch (e) { /* ignore */ }
       throw new Error(message);
     }
@@ -264,7 +298,7 @@
   function renderConnectionSelect() {
     const sel = $('connectionSelect');
     if (!state.connections.length) {
-      sel.innerHTML = '<option value="">Ingen anslutning</option>';
+      sel.innerHTML = '<option value="">' + esc(T('Ingen anslutning')) + '</option>';
       sel.disabled = true;
       return;
     }
@@ -278,8 +312,8 @@
   function showNoConnection() {
     $('noConnection').classList.remove('d-none');
     $('noConnectionText').textContent = isAdmin
-      ? ' Gå till fliken Anslutningar och lägg till URL, organisation och API-token.'
-      : ' Be en administratör att lägga till en InfluxDB-anslutning.';
+      ? T(' Gå till fliken Anslutningar och lägg till URL, organisation och API-token.')
+      : T(' Be en administratör att lägga till en InfluxDB-anslutning.');
     $('exploreBody').classList.add('d-none');
     $('orgSelect').innerHTML = '';
     $('orgSelect').disabled = true;
@@ -347,7 +381,7 @@
         const label = b.name + (b.type === 'system' ? ' (system)' : '');
         return '<option value="' + esc(b.name) + '">' + esc(label) + '</option>';
       }).join('')
-      : '<option value="">Inga buckets</option>';
+      : '<option value="">' + esc(T('Inga buckets')) + '</option>';
     if (state.buckets.length) {
       const names = state.buckets.map(function (b) { return b.name; });
       state.bucket = (previous && names.indexOf(previous) >= 0) ? previous : names[0];
@@ -362,14 +396,14 @@
   async function loadMeasurements(preferredName) {
     const sel = $('measurementSelect');
     sel.innerHTML = '';
-    $('fieldSelect').innerHTML = '<option value="">Alla fields</option>';
+    $('fieldSelect').innerHTML = '<option value="">' + esc(T('Alla fields')) + '</option>';
     $('tagKeyList').innerHTML = '';
     clearTagFilters();
     if (!state.bucket) {
       state.measurement = null;
       state.rows = [];
       if (state.table) state.table.clear().draw();
-      $('resultSummary').textContent = 'Ingen bucket vald.';
+      $('resultSummary').textContent = T('Ingen bucket vald.');
       destroyChart();
       return;
     }
@@ -381,12 +415,12 @@
     if (preferredName && names.indexOf(preferredName) < 0) names.push(preferredName);
     sel.innerHTML = names.length
       ? names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('')
-      : '<option value="">Inga measurements</option>';
+      : '<option value="">' + esc(T('Inga measurements')) + '</option>';
     if (!names.length) {
       state.measurement = null;
       state.rows = [];
       if (state.table) state.table.clear().draw();
-      $('resultSummary').textContent = 'Inga measurements hittades i sökfönstret.';
+      $('resultSummary').textContent = T('Inga measurements hittades i sökfönstret.');
       destroyChart();
       return;
     }
@@ -406,7 +440,7 @@
     state.fields = fields.items || [];
     state.tagKeys = tagKeys.items || [];
     const currentField = $('fieldSelect').value;
-    $('fieldSelect').innerHTML = '<option value="">Alla fields</option>' + state.fields.map(function (f) {
+    $('fieldSelect').innerHTML = '<option value="">' + esc(T('Alla fields')) + '</option>' + state.fields.map(function (f) {
       return '<option value="' + esc(f) + '">' + esc(f) + '</option>';
     }).join('');
     if (currentField && state.fields.indexOf(currentField) >= 0) $('fieldSelect').value = currentField;
@@ -435,7 +469,7 @@
   async function onConnectionSelectChanged() {
     const id = Number($('connectionSelect').value);
     if (!id || id === state.activeConnectionId) return;
-    await withBusy(function () { return activateConnection(id); }, 'Byter anslutning…');
+    await withBusy(function () { return activateConnection(id); }, T('Byter anslutning…'));
   }
 
   async function onOrganizationChanged() {
@@ -448,7 +482,7 @@
     state.selected.clear();
     clearTagFilters();
     destroyChart();
-    await withBusy(function () { return loadBuckets(); }, 'Hämtar buckets…');
+    await withBusy(function () { return loadBuckets(); }, T('Hämtar buckets…'));
   }
 
   // ---------------------------------------------------------------------
@@ -466,9 +500,9 @@
     const id = 'tagdl-' + state.tagRowSeq;
     const row = document.createElement('div');
     row.className = 'tag-filter-row d-flex flex-wrap gap-2 align-items-center';
-    row.innerHTML = '<input class="form-control form-control-sm tag-key flex-grow-1" list="tagKeyList" placeholder="Taggnyckel" aria-label="Taggnyckel" style="min-width:130px;max-width:260px">' +
-      '<input class="form-control form-control-sm tag-value flex-grow-1" list="' + id + '" placeholder="Taggvärde" aria-label="Taggvärde" style="min-width:130px;max-width:260px">' +
-      '<button class="btn btn-sm btn-outline-danger remove-tag" type="button" aria-label="Ta bort tag-filter">Ta bort</button>' +
+    row.innerHTML = '<input class="form-control form-control-sm tag-key flex-grow-1" list="tagKeyList" placeholder="' + esc(T('Taggnyckel')) + '" aria-label="' + esc(T('Taggnyckel')) + '" style="min-width:130px;max-width:260px">' +
+      '<input class="form-control form-control-sm tag-value flex-grow-1" list="' + id + '" placeholder="' + esc(T('Taggvärde')) + '" aria-label="' + esc(T('Taggvärde')) + '" style="min-width:130px;max-width:260px">' +
+      '<button class="btn btn-sm btn-outline-danger remove-tag" type="button" aria-label="' + esc(T('Ta bort tag-filter')) + '">' + esc(T('Ta bort')) + '</button>' +
       '<datalist id="' + id + '"></datalist>';
     wrap.appendChild(row);
     const keyInput = row.querySelector('.tag-key');
@@ -498,8 +532,8 @@
       const k = row.querySelector('.tag-key').value.trim();
       const v = row.querySelector('.tag-value').value;
       if (!k && !v) return;
-      if (!k || !v) throw new Error('Fyll i både taggnyckel och taggvärde för varje tag-filter.');
-      if (seen.has(k)) throw new Error('Taggnyckeln "' + k + '" finns flera gånger i filtret.');
+      if (!k || !v) throw new Error(T('Fyll i både taggnyckel och taggvärde för varje tag-filter.'));
+      if (seen.has(k)) throw new Error(T('Taggnyckeln "{key}" finns flera gånger i filtret.', { key: k }));
       seen.add(k);
       out.push([k, v]);
     });
@@ -511,14 +545,14 @@
   // ---------------------------------------------------------------------
 
   function currentFilters(includeLimit) {
-    if (!state.bucket) throw new Error('Välj en bucket först.');
-    if (!state.measurement) throw new Error('Välj en measurement först.');
+    if (!state.bucket) throw new Error(T('Välj en bucket först.'));
+    if (!state.measurement) throw new Error(T('Välj en measurement först.'));
     const start = $('startTime').value;
     const stop = $('stopTime').value;
-    if (!start || !stop) throw new Error('Ange både starttid och sluttid.');
+    if (!start || !stop) throw new Error(T('Ange både starttid och sluttid.'));
     const startDate = new Date(start);
     const stopDate = new Date(stop);
-    if (isNaN(startDate.getTime()) || isNaN(stopDate.getTime())) throw new Error('Ange giltiga tider.');
+    if (isNaN(startDate.getTime()) || isNaN(stopDate.getTime())) throw new Error(T('Ange giltiga tider.'));
     const params = {
       bucket: state.bucket,
       measurement: state.measurement,
@@ -539,13 +573,13 @@
     try { params = currentFilters(true); } catch (e) { showError(e); return; }
     const requestId = ++state.lastDataRequest;
     try {
-      const res = await withBusy(function () { return api('data', params); }, 'Hämtar data…');
+      const res = await withBusy(function () { return api('data', params); }, T('Hämtar data…'));
       if (requestId !== state.lastDataRequest) return;
       state.rows = res.rows || [];
       state.hasMore = !!res.has_more;
       state.selected.clear();
-      $('resultSummary').textContent = state.rows.length + ' rader' +
-        (state.hasMore ? ' · fler rader finns – öka max eller begränsa tidsintervallet' : '') +
+      $('resultSummary').textContent = state.rows.length + T(' rader') +
+        (state.hasMore ? T(' · fler rader finns – öka max eller begränsa tidsintervallet') : '') +
         ' · ' + fmtTime(res.range.start).slice(0, 16) + ' – ' + fmtTime(res.range.stop).slice(0, 16);
       if (state.table) {
         state.table.clear();
@@ -554,7 +588,7 @@
       }
       updateSelectionUi();
       buildChart();
-      if (state.hasMore) notify('Frågan returnerade fler rader än gränsen. Öka max rader eller begränsa tidsintervallet för att se mer.', 'warning');
+      if (state.hasMore) notify(T('Frågan returnerade fler rader än gränsen. Öka max rader eller begränsa tidsintervallet för att se mer.'), 'warning');
     } catch (e) {
       if (requestId === state.lastDataRequest) showError(e);
     }
@@ -566,7 +600,7 @@
       cols.push({
         data: null, orderable: false, searchable: false, className: 'select-col',
         render: function (data, type, row, meta) {
-          return '<input class="form-check-input row-select" type="checkbox" data-index="' + meta.row + '" aria-label="Välj rad" ' +
+          return '<input class="form-check-input row-select" type="checkbox" data-index="' + meta.row + '" aria-label="' + esc(T('Välj rad')) + '" ' +
             (state.selected.has(rowKey(row)) ? 'checked ' : '') + '>';
         }
       });
@@ -586,7 +620,7 @@
       }
     });
     cols.push({
-      data: 'value',
+      data: T('value'),
       render: function (d, type, row) {
         if (type !== 'display') {
           if ((row.type === 'float' || row.type === 'int' || row.type === 'uint') && d !== null && d !== '' && isFinite(Number(d))) return Number(d);
@@ -596,14 +630,14 @@
       }
     });
     cols.push({
-      data: 'type',
+      data: T('type'),
       render: function (d, type) {
         if (type !== 'display') return d;
         return '<span class="badge text-bg-secondary type-badge">' + esc(d) + '</span>';
       }
     });
     cols.push({
-      data: 'tags',
+      data: T('tags'),
       render: function (d, type) {
         if (type !== 'display') return tagsText(d);
         return '<span class="tag-cell">' + tagsHtml(d) + '</span>';
@@ -614,8 +648,8 @@
         data: null, orderable: false, searchable: false,
         render: function (data, type, row, meta) {
           return '<div class="d-flex gap-1">' +
-            '<button type="button" class="btn btn-sm btn-outline-primary" data-row-action="edit" data-index="' + meta.row + '">Redigera</button>' +
-            '<button type="button" class="btn btn-sm btn-outline-danger" data-row-action="delete" data-index="' + meta.row + '">Radera</button></div>';
+            '<button type="button" class="btn btn-sm btn-outline-primary" data-row-action="edit" data-index="' + meta.row + '">' + esc(T('Redigera')) + '</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-danger" data-row-action="delete" data-index="' + meta.row + '">' + esc(T('Radera')) + '</button></div>';
         }
       });
     }
@@ -632,13 +666,13 @@
       order: [[canEdit ? 1 : 0, 'desc']],
       layout: { topStart: 'pageLength', topEnd: 'search', bottomStart: 'info', bottomEnd: 'paging' },
       language: {
-        search: 'Sök:', searchPlaceholder: 'Sök i resultatet…',
-        lengthMenu: 'Visa _MENU_ rader',
-        info: 'Visar _START_–_END_ av _TOTAL_ rader',
-        infoEmpty: 'Inga rader', infoFiltered: '(filtrerat från _MAX_ totalt)',
-        zeroRecords: 'Inga matchande rader', emptyTable: 'Inga datapunkter',
-        loadingRecords: 'Laddar…',
-        paginate: { first: 'Första', previous: 'Föregående', next: 'Nästa', last: 'Sista' }
+        search: T('Sök:'), searchPlaceholder: T('Sök i resultatet…'),
+        lengthMenu: T('Visa _MENU_ rader'),
+        info: T('Visar _START_–_END_ av _TOTAL_ rader'),
+        infoEmpty: T('Inga rader'), infoFiltered: T('(filtrerat från _MAX_ totalt)'),
+        zeroRecords: T('Inga matchande rader'), emptyTable: T('Inga datapunkter'),
+        loadingRecords: T('Laddar…'),
+        paginate: { first: T('Första'), previous: T('Föregående'), next: T('Nästa'), last: T('Sista') }
       },
       deferRender: true,
       autoWidth: false,
@@ -648,7 +682,7 @@
 
   function updateSelectionUi() {
     const count = state.selected.size;
-    if ($('selectedCount')) $('selectedCount').textContent = count + ' valda';
+    if ($('selectedCount')) $('selectedCount').textContent = count + T(' valda');
     const buttons = ['bulkEditBtn', 'bulkTimeBtn', 'bulkMeasurementBtn', 'bulkCopyBtn', 'bulkDeleteBtn'];
     buttons.forEach(function (id) { if ($(id)) $(id).disabled = count === 0; });
     syncSelectAll();
@@ -689,7 +723,7 @@
     if (!rows.length) {
       $('chartWrap').classList.add('d-none');
       $('chartEmpty').classList.remove('d-none');
-      $('chartEmpty').textContent = 'Hämta numeriska data för att se tidsserier. Flera fields och taggkombinationer ritas som separata serier.';
+      $('chartEmpty').textContent = T('Hämta numeriska data för att se tidsserier. Flera fields och taggkombinationer ritas som separata serier.');
       $('chartNote').textContent = '';
       return;
     }
@@ -757,14 +791,14 @@
         },
         scales: {
           x: { ticks: { color: colors.text, maxRotation: 0, autoSkip: true, maxTicksLimit: 10, font: { size: 10 } }, grid: { color: colors.grid } },
-          y: { ticks: { color: colors.text, font: { size: 10 } }, grid: { color: colors.grid }, title: { display: normalize, text: 'Normaliserat (%)', color: colors.text } }
+          y: { ticks: { color: colors.text, font: { size: 10 } }, grid: { color: colors.grid }, title: { display: normalize, text: T('Normaliserat (%)'), color: colors.text } }
         }
       }
     });
-    let note = allSeries.length + ' serie' + (allSeries.length === 1 ? '' : 'r') + ' · ' + rows.length + ' numeriska rader';
-    if (normalize) note += ' · normaliserat 0–100 per serie';
-    if (resolution > 0) note += ' · medelvärde per ' + resolution + ' s';
-    if (totalSeries > 16) note += ' · visar första 16 av ' + totalSeries + ' serier';
+    let note = allSeries.length + T(' serie') + ' · ' + rows.length + T(' numeriska rader');
+    if (normalize) note += T(' · normaliserat 0–100 per serie');
+    if (resolution > 0) note += T(' · medelvärde per ') + resolution + ' s';
+    if (totalSeries > 16) note += T(' · visar första 16 av ') + totalSeries + T(' serier');
     $('chartNote').textContent = note;
   }
 
@@ -773,25 +807,25 @@
   // ---------------------------------------------------------------------
 
   function actionLabel(a) {
-    return { update: 'Uppdatera', delete: 'Radera', move: 'Flytta', copy: 'Kopiera', import: 'Importera' }[a] || a;
+    return { update: T('Uppdatera'), delete: T('Radera'), move: T('Flytta'), copy: T('Kopiera'), import: T('Importera') }[a] || a;
   }
 
   function previewSummary(p) {
-    if (p.kind === 'delete') return 'Följande datapunkter och samtliga deras field-värden tas bort.';
-    if (p.kind === 'timestamp' || p.kind === 'measurement') return 'Datapunkterna flyttas genom att nya punkter skrivs och originalen raderas.';
-    if (p.kind === 'copy') return 'Kopior skrivs till målet. Originalen lämnas orörda.';
-    if (p.kind === 'import') return 'Importerade field-värden skrivs till bucketen.';
-    return 'Field-värden uppdateras på samma InfluxDB-punkt. Övriga fields påverkas inte.';
+    if (p.kind === 'delete') return T('Följande datapunkter och samtliga deras field-värden tas bort.');
+    if (p.kind === 'timestamp' || p.kind === 'measurement') return T('Datapunkterna flyttas genom att nya punkter skrivs och originalen raderas.');
+    if (p.kind === 'copy') return T('Kopior skrivs till målet. Originalen lämnas orörda.');
+    if (p.kind === 'import') return T('Importerade field-värden skrivs till bucketen.');
+    return T('Field-värden uppdateras på samma InfluxDB-punkt. Övriga fields påverkas inte.');
   }
 
   function showPreview(p) {
     state.preview = p;
     state.previewApplyKind = p.kind;
-    $('previewTitle').textContent = p.title || 'Förhandsgranskning';
+    $('previewTitle').textContent = p.title || T('Förhandsgranskning');
     $('previewSummary').textContent = previewSummary(p);
     const counts = p.counts || {};
-    const pointLabel = Number(counts.points || 0) === 1 ? 'datapunkt' : 'datapunkter';
-    const fieldLabel = Number(counts.fields || 0) === 1 ? 'field-värde' : 'field-värden';
+    const pointLabel = Number(counts.points || 0) === 1 ? T('datapunkt') : T('datapunkter');
+    const fieldLabel = Number(counts.fields || 0) === 1 ? T('field-värde') : T('field-värden');
     $('previewCounts').innerHTML =
       '<span class="badge text-bg-primary">' + esc(counts.points || 0) + ' ' + pointLabel + '</span>' +
       '<span class="badge text-bg-primary">' + esc(counts.fields || 0) + ' ' + fieldLabel + '</span>' +
@@ -801,14 +835,17 @@
     }).join('');
     let errHtml = '';
     if ((p.error_count || 0) > 0) {
-      errHtml += '<div class="alert alert-danger small mb-2"><strong>' + esc(p.error_count) + ' fel gör att åtgärden inte kan tillämpas.</strong><ul class="mb-0 mt-1">' +
+      const errorLead = Number(p.error_count) === 1
+        ? T('1 fel gör att åtgärden inte kan tillämpas.')
+        : T('{count} fel gör att åtgärden inte kan tillämpas.', { count: p.error_count });
+      errHtml += '<div class="alert alert-danger small mb-2"><strong>' + esc(errorLead) + '</strong><ul class="mb-0 mt-1">' +
         (p.errors || []).map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul></div>';
     }
     $('previewErrors').innerHTML = errHtml;
     const changes = p.changes || [];
     $('previewChangesBody').innerHTML = changes.map(function (c) {
       let target = fmtValue(c.after, c.after_type);
-      if (c.action === 'delete') target = '— raderas —';
+      if (c.action === 'delete') target = T('— raderas —');
       let targetSub = '';
       if (c.new_time || c.new_measurement || c.new_bucket) {
         targetSub = '<div class="small text-body-secondary">→ ' + esc(c.new_measurement || c.measurement) + ' @ ' + esc(fmtTime(c.new_time || c.time)) +
@@ -825,22 +862,22 @@
         '<td><code>' + esc(target) + '</code>' + targetSub + '</td></tr>';
     }).join('');
     $('previewChangeNote').textContent = (p.change_count || 0) > changes.length
-      ? 'Visar de första ' + changes.length + ' av ' + p.change_count + ' ändrade field-värden.'
+      ? T('Visar de första {shown} av {total} ändrade field-värden.', { shown: changes.length, total: p.change_count })
       : '';
     const ack = $('previewAck');
     ack.checked = false;
     ack.disabled = !p.apply_allowed;
     const ackText = {
-      delete: 'Jag förstår att hela punkten – alla fields med samma measurement, taggar och tid – raderas och att det inte kan ångras.',
-      timestamp: 'Jag förstår att originalen raderas efter att de nya punkterna skrivits och att en misslyckad radering kan lämna dubbletter.',
-      measurement: 'Jag förstår att originalen raderas efter att de nya punkterna skrivits och att en misslyckad radering kan lämna dubbletter.',
-      copy: 'Jag har granskat målet och vill skriva kopiorna.',
-      import: 'Jag har granskat importen och vill skriva värdena.',
-      transform: 'Jag har granskat ändringarna och vill skriva dem.'
+      delete: T('Jag förstår att hela punkten – alla fields med samma measurement, taggar och tid – raderas och att det inte kan ångras.'),
+      timestamp: T('Jag förstår att originalen raderas efter att de nya punkterna skrivits och att en misslyckad radering kan lämna dubbletter.'),
+      measurement: T('Jag förstår att originalen raderas efter att de nya punkterna skrivits och att en misslyckad radering kan lämna dubbletter.'),
+      copy: T('Jag har granskat målet och vill skriva kopiorna.'),
+      import: T('Jag har granskat importen och vill skriva värdena.'),
+      transform: T('Jag har granskat ändringarna och vill skriva dem.')
     };
-    $('previewAckLabel').textContent = ackText[p.kind] || 'Jag har granskat ändringarna och vill fortsätta.';
+    $('previewAckLabel').textContent = ackText[p.kind] || T('Jag har granskat ändringarna och vill fortsätta.');
     updatePreviewApplyState();
-    $('previewExpiry').textContent = 'Förhandsgranskningen är giltig till ' + fmtTime(p.expires_at) + ' och kan bara tillämpas en gång.';
+    $('previewExpiry').textContent = T('Förhandsgranskningen är giltig till ') + fmtTime(p.expires_at) + T(' och kan bara tillämpas en gång.');
     buildPreviewChart(p);
     bootstrap.Modal.getOrCreateInstance($('previewModal')).show();
   }
@@ -868,8 +905,8 @@
       data: {
         labels: labels,
         datasets: [
-          { label: 'Före', data: changed.map(function (c) { return Number(c.before); }), borderColor: '#dc3545', backgroundColor: '#dc354522', borderWidth: 1.5, pointRadius: 2, tension: 0.1 },
-          { label: 'Efter', data: changed.map(function (c) { return Number(c.after); }), borderColor: '#198754', backgroundColor: '#19875422', borderWidth: 1.5, pointRadius: 2, tension: 0.1 }
+          { label: T('Före'), data: changed.map(function (c) { return Number(c.before); }), borderColor: '#dc3545', backgroundColor: '#dc354522', borderWidth: 1.5, pointRadius: 2, tension: 0.1 },
+          { label: T('Efter'), data: changed.map(function (c) { return Number(c.after); }), borderColor: '#198754', backgroundColor: '#19875422', borderWidth: 1.5, pointRadius: 2, tension: 0.1 }
         ]
       },
       options: {
@@ -889,7 +926,7 @@
     const id = state.preview.id;
     const kind = state.preview.kind;
     $('previewApplyBtn').disabled = true;
-    busy(true, 'Tillämpar ändringarna…');
+    busy(true, T('Tillämpar ändringarna…'));
     try {
       const res = await api('preview.apply', { id: id }, 'POST');
       bootstrap.Modal.getOrCreateInstance($('previewModal')).hide();
@@ -912,7 +949,7 @@
   }
 
   function requestPreview(payload, busyText) {
-    return withBusy(function () { return api('preview', payload, 'POST'); }, busyText || 'Skapar förhandsgranskning…')
+    return withBusy(function () { return api('preview', payload, 'POST'); }, busyText || T('Skapar förhandsgranskning…'))
       .then(function (p) { showPreview(p); })
       .catch(showError);
   }
@@ -934,8 +971,8 @@
 
   function typeOptions(includeKeep, selected) {
     const opts = [];
-    if (includeKeep) opts.push({ value: '', label: 'Behåll nuvarande datatyp' });
-    [['float', 'Float'], ['int', 'Integer'], ['uint', 'Unsigned integer'], ['bool', 'Boolean'], ['string', 'String']].forEach(function (t) {
+    if (includeKeep) opts.push({ value: '', label: T('Behåll nuvarande datatyp') });
+    [['float', T('Float')], ['int', T('Integer')], ['uint', T('Unsigned integer')], ['bool', T('Boolean')], ['string', T('String')]].forEach(function (t) {
       opts.push({ value: t[0], label: t[1] });
     });
     return opts.map(function (o) {
@@ -945,9 +982,9 @@
 
   function updateTransformUi(keepType) {
     const op = $('transformOperation').value;
-    const labels = { set: 'Nytt värde', multiply: 'Faktor', divide: 'Divisor', add: 'Värde att addera', subtract: 'Värde att subtrahera' };
+    const labels = { set: T('Nytt värde'), multiply: T('Faktor'), divide: T('Divisor'), add: T('Värde att addera'), subtract: T('Värde att subtrahera') };
     $('transformOperandWrap').classList.toggle('d-none', op === 'convert');
-    $('transformOperandLabel').textContent = labels[op] || 'Värde';
+    $('transformOperandLabel').textContent = labels[op] || T('Värde');
     const arithmetic = op !== 'set' && op !== 'convert';
     if (keepType !== false) {
       const current = $('transformType').value;
@@ -956,19 +993,19 @@
       if (arithmetic) $('transformType').value = current || '';
     }
     $('transformNote').textContent = op === 'convert'
-      ? 'Konverterar värdet till vald typ. InfluxDB kan neka skrivningen om fieldet redan har en annan typ i sharden.'
+      ? T('Konverterar värdet till vald typ. InfluxDB kan neka skrivningen om fieldet redan har en annan typ i sharden.')
       : (op === 'set'
-        ? 'Värdet tolkas enligt vald typ. Att sätta samma typ och värde ändrar inget.'
-        : 'Numerisk operation. Integer och unsigned integer kräver att resultatet är ett heltal – välj Float för decimaler. Resultatet avrundas inte.');
+        ? T('Värdet tolkas enligt vald typ. Att sätta samma typ och värde ändrar inget.')
+        : T('Numerisk operation. Integer och unsigned integer kräver att resultatet är ett heltal – välj Float för decimaler. Resultatet avrundas inte.'));
   }
 
   function openTransform(rows, single) {
     if (!rows.length) return;
     state.transformRows = rows;
     const points = uniquePointCount(rows);
-    $('transformTitle').textContent = single ? 'Redigera field-värde' : 'Redigera valda field-värden';
-    $('transformSelectionInfo').textContent = rows.length + ' field-värden på ' + points + ' datapunkter. ' +
-      (single ? 'Ändringen skriver över värdet; andra fields på samma punkt påverkas inte.' : 'Alla valda field-värden får samma åtgärd. Datatypskontroll görs per värde i förhandsgranskningen.');
+    $('transformTitle').textContent = single ? T('Redigera field-värde') : T('Redigera valda field-värden');
+    $('transformSelectionInfo').textContent = rows.length + T(' field-värden på ') + points + T(' datapunkter. ') +
+      (single ? T('Ändringen skriver över värdet; andra fields på samma punkt påverkas inte.') : T('Alla valda field-värden får samma åtgärd. Datatypskontroll görs per värde i förhandsgranskningen.'));
     $('transformOperation').value = 'set';
     $('transformOperand').value = single ? fmtValue(rows[0].value, rows[0].type) : '';
     $('transformType').innerHTML = typeOptions(false, 'float');
@@ -991,12 +1028,12 @@
       const operation = $('transformOperation').value;
       const targetType = $('transformType').value;
       const operand = $('transformOperand').value;
-      if (operation === 'convert' && !targetType) { notify('Välj datatyp att konvertera till.', 'warning'); return; }
-      if (operation === 'set' && !targetType) { notify('Välj datatyp för det nya värdet.', 'warning'); return; }
+      if (operation === 'convert' && !targetType) { notify(T('Välj datatyp att konvertera till.'), 'warning'); return; }
+      if (operation === 'set' && !targetType) { notify(T('Välj datatyp för det nya värdet.'), 'warning'); return; }
       if (operation !== 'convert' && (operation !== 'set' || operand === '') && operand === '') {
         // Empty string is a legitimate value for type string; only block arithmetic/other types.
         if (!(operation === 'set' && targetType === 'string')) {
-          notify('Ange ett värde för åtgärden.', 'warning');
+          notify(T('Ange ett värde för åtgärden.'), 'warning');
           return;
         }
       }
@@ -1022,12 +1059,12 @@
       let params;
       if (mode === 'add') {
         const delta = $('timeDelta').value.trim();
-        if (!/^-?\d+$/.test(delta)) { notify('Ange ett heltal antal sekunder.', 'warning'); return; }
+        if (!/^-?\d+$/.test(delta)) { notify(T('Ange ett heltal antal sekunder.'), 'warning'); return; }
         params = { mode: 'add', delta_seconds: delta };
       } else {
-        if (!$('timeNewTime').value) { notify('Ange en ny tid.', 'warning'); return; }
+        if (!$('timeNewTime').value) { notify(T('Ange en ny tid.'), 'warning'); return; }
         const d = new Date($('timeNewTime').value);
-        if (isNaN(d.getTime())) { notify('Ange en giltig tid.', 'warning'); return; }
+        if (isNaN(d.getTime())) { notify(T('Ange en giltig tid.'), 'warning'); return; }
         params = { mode: 'set', new_time: d.toISOString() };
       }
       bootstrap.Modal.getOrCreateInstance($('timeModal')).hide();
@@ -1039,7 +1076,7 @@
     $('measurementForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
       const m = $('newMeasurementInput').value.trim();
-      if (!m) { notify('Ange en measurement.', 'warning'); return; }
+      if (!m) { notify(T('Ange en measurement.'), 'warning'); return; }
       bootstrap.Modal.getOrCreateInstance($('measurementModal')).hide();
       requestPreview({
         connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
@@ -1049,9 +1086,9 @@
     $('copyForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
       const target = $('copyTargetBucket').value;
-      if (!target) { notify('Välj en mål-bucket.', 'warning'); return; }
+      if (!target) { notify(T('Välj en mål-bucket.'), 'warning'); return; }
       const delta = $('copyDelta').value.trim() || '0';
-      if (!/^-?\d+$/.test(delta)) { notify('Tidsförskjutningen måste vara ett heltal sekunder.', 'warning'); return; }
+      if (!/^-?\d+$/.test(delta)) { notify(T('Tidsförskjutningen måste vara ett heltal sekunder.'), 'warning'); return; }
       bootstrap.Modal.getOrCreateInstance($('copyModal')).hide();
       requestPreview({
         connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
@@ -1090,7 +1127,7 @@
     requestPreview({
       connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
       kind: 'delete', selection: selectionFromRows(rows), params: {}
-    }, 'Skapar raderingsförhandsgranskning…');
+    }, T('Skapar raderingsförhandsgranskning…'));
   }
 
   function bindDataTableEvents() {
@@ -1145,19 +1182,19 @@
       let data = textarea.value;
       if (fileInput.files && fileInput.files[0]) {
         const file = fileInput.files[0];
-        if (file.size > 5000000) { notify('Filen är större än 5 MB. Dela upp den i mindre filer.', 'danger'); return; }
+        if (file.size > 5000000) { notify(T('Filen är större än 5 MB. Dela upp den i mindre filer.'), 'danger'); return; }
         data = await file.text();
         if (textarea.value.trim()) {
-          if (!window.confirm('Både fil och inklistrad text finns. Använd filens innehåll?')) data = textarea.value;
+          if (!window.confirm(T('Både fil och inklistrad text finns. Använd filens innehåll?'))) data = textarea.value;
         }
       }
-      if (!data.trim()) { notify('Välj en fil eller klistra in innehåll.', 'warning'); return; }
-      if (data.length > 5000000) { notify('Importen är större än 5 MB.', 'danger'); return; }
-      if (!state.bucket) { notify('Välj en bucket i Utforska först.', 'warning'); return; }
+      if (!data.trim()) { notify(T('Välj en fil eller klistra in innehåll.'), 'warning'); return; }
+      if (data.length > 5000000) { notify(T('Importen är större än 5 MB.'), 'danger'); return; }
+      if (!state.bucket) { notify(T('Välj en bucket i Utforska först.'), 'warning'); return; }
       requestPreview({
         connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
         kind: 'import', format: $('importFormat').value, data: data
-      }, 'Läser och validerar importen…');
+      }, T('Läser och validerar importen…'));
     });
     $('importFile').addEventListener('change', function () {
       const f = this.files && this.files[0];
@@ -1176,22 +1213,22 @@
     if (!isAdmin || !$('connectionsBody')) return;
     $('connectionsBody').innerHTML = state.connections.map(function (c) {
       return '<tr>' +
-        '<td><strong>' + esc(c.name) + '</strong>' + (c.is_active ? ' <span class="badge text-bg-success">Aktiv</span>' : '') + '</td>' +
+        '<td><strong>' + esc(c.name) + '</strong>' + (c.is_active ? ' <span class="badge text-bg-success">' + esc(T('Aktiv')) + '</span>' : '') + '</td>' +
         '<td class="small text-break">' + esc(c.url) + '</td>' +
         '<td>' + esc(c.org) + '</td>' +
-        '<td>' + (c.is_active ? '<span class="text-success">Används</span>' : '<button class="btn btn-sm btn-outline-secondary" data-conn-action="activate" data-id="' + c.id + '" type="button">Aktivera</button>') + '</td>' +
+        '<td>' + (c.is_active ? '<span class="text-success">' + esc(T('Används')) + '</span>' : '<button class="btn btn-sm btn-outline-secondary" data-conn-action="activate" data-id="' + c.id + '" type="button">' + esc(T('Aktivera')) + '</button>') + '</td>' +
         '<td class="text-end text-nowrap">' +
-        '<button class="btn btn-sm btn-outline-primary" data-conn-action="edit" data-id="' + c.id + '" type="button">Redigera</button> ' +
-        '<button class="btn btn-sm btn-outline-danger" data-conn-action="delete" data-id="' + c.id + '" type="button">Ta bort</button></td></tr>';
-    }).join('') || '<tr><td colspan="5" class="text-body-secondary">Inga anslutningar är konfigurerade.</td></tr>';
+        '<button class="btn btn-sm btn-outline-primary" data-conn-action="edit" data-id="' + c.id + '" type="button">' + esc(T('Redigera')) + '</button> ' +
+        '<button class="btn btn-sm btn-outline-danger" data-conn-action="delete" data-id="' + c.id + '" type="button">' + esc(T('Ta bort')) + '</button></td></tr>';
+    }).join('') || '<tr><td colspan="5" class="text-body-secondary">' + esc(T('Inga anslutningar är konfigurerade.')) + '</td></tr>';
   }
 
   function resetConnectionForm() {
     $('connectionForm').reset();
     $('connectionId').value = '';
-    $('connectionFormTitle').textContent = 'Ny anslutning';
+    $('connectionFormTitle').textContent = T('Ny anslutning');
     $('connToken').required = true;
-    $('connTokenHint').textContent = 'Token sparas krypterat på servern och visas aldrig igen.';
+    $('connTokenHint').textContent = T('Token sparas krypterat på servern och visas aldrig igen.');
     $('connCancelBtn').classList.add('d-none');
   }
 
@@ -1204,8 +1241,8 @@
     $('connOrg').value = c.org;
     $('connToken').value = '';
     $('connToken').required = false;
-    $('connTokenHint').textContent = 'Lämna token tom för att behålla den sparade token. Den visas aldrig i klartext.';
-    $('connectionFormTitle').textContent = 'Redigera anslutning';
+    $('connTokenHint').textContent = T('Lämna token tom för att behålla den sparade token. Den visas aldrig i klartext.');
+    $('connectionFormTitle').textContent = T('Redigera anslutning');
     $('connCancelBtn').classList.remove('d-none');
     $('connName').focus();
   }
@@ -1227,23 +1264,23 @@
       ev.preventDefault();
       const payload = connectionFormPayload();
       try {
-        const res = await withBusy(function () { return api('connections.save', payload, 'POST'); }, 'Sparar anslutningen…');
+        const res = await withBusy(function () { return api('connections.save', payload, 'POST'); }, T('Sparar anslutningen…'));
         await refreshConnections();
         if (res.id) await loadOrganizations().then(function () { return loadBuckets(); });
         resetConnectionForm();
-        notify('Anslutningen sparades. InfluxDB-token är krypterad och exponeras inte i klienten.', 'success');
+        notify(T('Anslutningen sparades. InfluxDB-token är krypterad och exponeras inte i klienten.'), 'success');
       } catch (e) { showError(e); }
     });
     $('connTestBtn').addEventListener('click', async function () {
       const payload = connectionFormPayload();
       // Native required validation only applies on submit; check fields needed for a test.
       if (!payload.url || !payload.org || (!payload.token && !payload.id)) {
-        notify('Fyll i URL, organisation och token (eller redigera en befintlig anslutning) för att testa.', 'warning');
+        notify(T('Fyll i URL, organisation och token (eller redigera en befintlig anslutning) för att testa.'), 'warning');
         return;
       }
       try {
-        const res = await withBusy(function () { return api('connections.test', payload, 'POST'); }, 'Testar anslutningen…');
-        notify(res.message || 'Anslutningen fungerar.', 'success');
+        const res = await withBusy(function () { return api('connections.test', payload, 'POST'); }, T('Testar anslutningen…'));
+        notify(res.message || T('Anslutningen fungerar.'), 'success');
       } catch (e) { showError(e); }
     });
     $('connCancelBtn').addEventListener('click', resetConnectionForm);
@@ -1255,7 +1292,7 @@
       if (action === 'edit') { editConnection(id); return; }
       if (action === 'activate') {
         try {
-          await withBusy(function () { return activateConnection(id); }, 'Byter anslutning…');
+          await withBusy(function () { return activateConnection(id); }, T('Byter anslutning…'));
           $('connectionSelect').value = String(id);
         } catch (e) { showError(e); }
         return;
@@ -1263,13 +1300,13 @@
       if (action === 'delete') {
         const c = state.connections.find(function (x) { return x.id === id; });
         if (!c) return;
-        if (!window.confirm('Ta bort anslutningen "' + c.name + '"? API-token raderas från databasen och kan inte återställas utan backup.')) return;
+        if (!window.confirm(T('Ta bort anslutningen "{name}"? API-token raderas från databasen och kan inte återställas utan backup.', { name: c.name }))) return;
         try {
-          await withBusy(function () { return api('connections.delete', { id: id }, 'POST'); }, 'Tar bort anslutningen…');
+          await withBusy(function () { return api('connections.delete', { id: id }, 'POST'); }, T('Tar bort anslutningen…'));
           await refreshConnections();
           if (state.connections.length) await loadOrganizations().then(function () { return loadBuckets(); });
           if ($('connectionId').value === String(id)) resetConnectionForm();
-          notify('Anslutningen togs bort.', 'success');
+          notify(T('Anslutningen togs bort.'), 'success');
         } catch (e) { showError(e); }
       }
     });
@@ -1283,12 +1320,12 @@
     if (!isAdmin || !$('usersBody')) return;
     $('usersBody').innerHTML = state.users.map(function (u) {
       return '<tr>' +
-        '<td><strong>' + esc(u.username) + '</strong>' + (u.id === currentUserId ? ' <span class="badge text-bg-secondary">du</span>' : '') + '</td>' +
+        '<td><strong>' + esc(u.username) + '</strong>' + (u.id === currentUserId ? ' <span class="badge text-bg-secondary">' + esc(T('du')) + '</span>' : '') + '</td>' +
         '<td><span class="badge text-bg-primary">' + esc(u.role) + '</span></td>' +
         '<td class="small">' + esc(fmtTime(u.created_at)) + '</td>' +
         '<td class="small">' + esc(u.last_login_at ? fmtTime(u.last_login_at) : '–') + '</td>' +
-        '<td class="text-end text-nowrap"><button class="btn btn-sm btn-outline-primary" data-user-action="edit" data-id="' + u.id + '" type="button">Redigera</button> ' +
-        (u.id === currentUserId ? '' : '<button class="btn btn-sm btn-outline-danger" data-user-action="delete" data-id="' + u.id + '" type="button">Ta bort</button>') +
+        '<td class="text-end text-nowrap"><button class="btn btn-sm btn-outline-primary" data-user-action="edit" data-id="' + u.id + '" type="button">' + esc(T('Redigera')) + '</button> ' +
+        (u.id === currentUserId ? '' : '<button class="btn btn-sm btn-outline-danger" data-user-action="delete" data-id="' + u.id + '" type="button">' + esc(T('Ta bort')) + '</button>') +
         '</td></tr>';
     }).join('');
   }
@@ -1304,11 +1341,11 @@
     $('userId').value = user ? String(user.id) : '';
     $('userUsername').value = user ? user.username : '';
     $('userUsername').disabled = !!user;
-    $('userRole').value = user ? user.role : 'viewer';
+    $('userRole').value = user ? user.role : T('viewer');
     $('userPassword').value = '';
     $('userPassword').required = !user;
-    $('userPasswordHint').textContent = user ? 'Lämna tomt för att behålla nuvarande lösenord. Minst 10 tecken vid byte.' : 'Minst 10 tecken.';
-    $('userModalTitle').textContent = user ? 'Redigera användare' : 'Ny användare';
+    $('userPasswordHint').textContent = user ? T('Lämna tomt för att behålla nuvarande lösenord. Minst 10 tecken vid byte.') : T('Minst 10 tecken.');
+    $('userModalTitle').textContent = user ? T('Redigera användare') : T('Ny användare');
     bootstrap.Modal.getOrCreateInstance($('userModal')).show();
   }
 
@@ -1319,21 +1356,21 @@
       ev.preventDefault();
       const id = $('userId').value;
       const password = $('userPassword').value;
-      if (!id && password.length < 10) { notify('Lösenordet måste vara minst 10 tecken.', 'warning'); return; }
-      if (id && password && password.length < 10) { notify('Lösenordet måste vara minst 10 tecken.', 'warning'); return; }
+      if (!id && password.length < 10) { notify(T('Lösenordet måste vara minst 10 tecken.'), 'warning'); return; }
+      if (id && password && password.length < 10) { notify(T('Lösenordet måste vara minst 10 tecken.'), 'warning'); return; }
       const payload = { role: $('userRole').value };
       if (password) payload.password = password;
       try {
         if (id) {
           payload.id = Number(id);
-          await withBusy(function () { return api('users.update', payload, 'POST'); }, 'Uppdaterar användaren…');
+          await withBusy(function () { return api('users.update', payload, 'POST'); }, T('Uppdaterar användaren…'));
         } else {
           payload.username = $('userUsername').value.trim();
-          await withBusy(function () { return api('users.create', payload, 'POST'); }, 'Skapar användaren…');
+          await withBusy(function () { return api('users.create', payload, 'POST'); }, T('Skapar användaren…'));
         }
         bootstrap.Modal.getOrCreateInstance($('userModal')).hide();
         await loadUsers();
-        notify('Användaren sparades.', 'success');
+        notify(T('Användaren sparades.'), 'success');
         if (id && Number(id) === currentUserId) setTimeout(function () { window.location.reload(); }, 600);
       } catch (e) { showError(e); }
     });
@@ -1345,11 +1382,11 @@
       if (!user) return;
       if (btn.dataset.userAction === 'edit') { openUserModal(user); return; }
       if (btn.dataset.userAction === 'delete') {
-        if (!window.confirm('Ta bort användaren "' + user.username + '"? Sessioner och inställningar för användaren raderas.')) return;
+        if (!window.confirm(T('Ta bort användaren "{username}"? Sessioner och inställningar för användaren raderas.', { username: user.username }))) return;
         try {
-          await withBusy(function () { return api('users.delete', { id: id }, 'POST'); }, 'Tar bort användaren…');
+          await withBusy(function () { return api('users.delete', { id: id }, 'POST'); }, T('Tar bort användaren…'));
           await loadUsers();
-          notify('Användaren togs bort.', 'success');
+          notify(T('Användaren togs bort.'), 'success');
         } catch (e) { showError(e); }
       }
     });
@@ -1363,20 +1400,20 @@
     if (!isAdmin || !$('backupExportBtn')) return;
     $('backupExportBtn').addEventListener('click', async function () {
       const pass = $('backupPassphrase').value;
-      if (pass.length < 10) { notify('Lösenfrasen måste vara minst 10 tecken.', 'warning'); return; }
+      if (pass.length < 10) { notify(T('Lösenfrasen måste vara minst 10 tecken.'), 'warning'); return; }
       try {
-        const res = await withBusy(function () { return postForBlob('backup.export', { passphrase: pass }); }, 'Krypterar backupen…');
+        const res = await withBusy(function () { return postForBlob('backup.export', { passphrase: pass }); }, T('Krypterar backupen…'));
         saveBlob(res.blob, res.filename || 'influxdb-manager-config.backup.json');
         $('backupPassphrase').value = '';
-        notify('Den krypterade konfigurationsbackupen laddades ner. Förvara lösenfrasen separat.', 'success');
+        notify(T('Den krypterade konfigurationsbackupen laddades ner. Förvara lösenfrasen separat.'), 'success');
       } catch (e) { showError(e); }
     });
     $('sqliteBackupBtn').addEventListener('click', async function () {
-      if (!window.confirm('SQLite-backupen innehåller lösenordshashar och krypterade tokens. Förvara filen säkert. Fortsätta?')) return;
+      if (!window.confirm(T('SQLite-backupen innehåller lösenordshashar och krypterade tokens. Förvara filen säkert. Fortsätta?'))) return;
       try {
-        const res = await withBusy(function () { return postForBlob('backup.sqlite', {}); }, 'Skapar SQLite-ögonblicksbild…');
+        const res = await withBusy(function () { return postForBlob('backup.sqlite', {}); }, T('Skapar SQLite-ögonblicksbild…'));
         saveBlob(res.blob, res.filename || 'influxdb-manager.sqlite');
-        notify('SQLite-backupen laddades ner.', 'success');
+        notify(T('SQLite-backupen laddades ner.'), 'success');
       } catch (e) { showError(e); }
     });
     function updateRestoreButton() {
@@ -1390,14 +1427,14 @@
     $('restoreBtn').addEventListener('click', async function () {
       const file = $('restoreFile').files[0];
       if (!file) return;
-      if (!window.confirm('Återställningen ersätter nuvarande användare, anslutningar och inställningar. Fortsätta?')) return;
+      if (!window.confirm(T('Återställningen ersätter nuvarande användare, anslutningar och inställningar. Fortsätta?'))) return;
       let backup;
       try { backup = await file.text(); } catch (e) { showError(e); return; }
       try {
         const res = await withBusy(function () {
           return api('backup.restore', { backup: backup, passphrase: $('restorePassphrase').value }, 'POST');
-        }, 'Återställer konfigurationen…');
-        window.alert(res.message || 'Återställt. Logga in igen.');
+        }, T('Återställer konfigurationen…'));
+        window.alert(res.message || T('Återställt. Logga in igen.'));
         window.location.reload();
       } catch (e) { showError(e); }
     });
@@ -1405,11 +1442,11 @@
 
   async function loadAudit() {
     const j = await api('audit', { limit: 150, offset: 0 });
-    $('auditTotal').textContent = '(' + j.total + ' händelser, visar senaste ' + (j.items || []).length + ')';
+    $('auditTotal').textContent = T('({total} händelser, visar senaste {shown})', { total: j.total, shown: (j.items || []).length });
     $('auditBody').innerHTML = (j.items || []).map(function (a) {
       return '<tr><td class="text-nowrap">' + esc(fmtTime(a.created_at)) + '</td><td>' + esc(a.username || '–') +
         '</td><td><code>' + esc(a.action) + '</code></td><td><code>' + esc(JSON.stringify(a.details || {})) + '</code></td><td>' + esc(a.ip || '') + '</td></tr>';
-    }).join('') || '<tr><td colspan="5" class="text-body-secondary">Ingen aktivitet loggad ännu.</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="text-body-secondary">' + esc(T('Ingen aktivitet loggad ännu.')) + '</td></tr>';
     state.auditLoaded = true;
   }
 
@@ -1428,7 +1465,7 @@
 
   function rebuildStatusBadge(status) {
     return '<span class="badge ' + (REBUILD_STATUS_CLASSES[status] || 'text-bg-secondary') + '">' +
-      esc(REBUILD_STATUS_LABELS[status] || status) + '</span>';
+      esc(T(REBUILD_STATUS_LABELS[status] || status)) + '</span>';
   }
 
   function rebuildDefaultStaging(source) {
@@ -1445,7 +1482,7 @@
   function refreshRebuildForm() {
     if (!isAdmin || !$('rebuildSourceLabel')) return;
     const hasSource = !!(state.bucket && state.measurement);
-    $('rebuildSourceLabel').textContent = hasSource ? state.bucket + ' / ' + state.measurement : 'Välj bucket och measurement i Utforska först.';
+    $('rebuildSourceLabel').textContent = hasSource ? state.bucket + ' / ' + state.measurement : T('Välj bucket och measurement i Utforska först.');
     $('rebuildFieldList').innerHTML = state.fields.map(function (f) {
       return '<option value="' + esc(f) + '"></option>';
     }).join('');
@@ -1469,8 +1506,8 @@
         '<td class="small">' + esc(job.source_measurement) + ' → ' + esc(job.staging_measurement) + '</td>' +
         '<td class="small"><code>' + esc(job.field) + '</code> → ' + esc(job.target_type) + '</td>' +
         '<td>' + rebuildStatusBadge(job.status) + '</td>' +
-        '<td class="text-end"><button class="btn btn-sm btn-outline-secondary" type="button" data-rebuild-action="view" data-rebuild-id="' + esc(job.id) + '">Visa</button></td></tr>';
-    }).join('') || '<tr><td colspan="5" class="text-body-secondary small">Inga rebuild-jobb ännu.</td></tr>';
+        '<td class="text-end"><button class="btn btn-sm btn-outline-secondary" type="button" data-rebuild-action="view" data-rebuild-id="' + esc(job.id) + '">' + esc(T('Visa')) + '</button></td></tr>';
+    }).join('') || '<tr><td colspan="5" class="text-body-secondary small">' + esc(T('Inga rebuild-jobb ännu.')) + '</td></tr>';
   }
 
   function renderRebuildJob(job) {
@@ -1485,7 +1522,7 @@
     $('rebuildJobDetail').classList.remove('d-none');
     const badge = $('rebuildJobStatusBadge');
     badge.className = 'badge ' + (REBUILD_STATUS_CLASSES[job.status] || 'text-bg-secondary');
-    badge.textContent = REBUILD_STATUS_LABELS[job.status] || job.status;
+    badge.textContent = T(REBUILD_STATUS_LABELS[job.status] || job.status);
 
     $('rebuildJobTitle').textContent = job.source_measurement + ' → ' + job.staging_measurement;
     $('rebuildProgressBar').style.width = (job.progress || 0) + '%';
@@ -1493,15 +1530,21 @@
       (job.status === 'failed' ? ' bg-danger' : job.status === 'running' ? ' progress-bar-striped progress-bar-animated' : ' bg-success');
     let progressText = '';
     if (job.status === 'running') {
-      progressText = (job.phase === 'copy' ? 'Kopierar' : 'Validerar') +
-        ' · fönster ' + Math.min(job.total_windows, job.window_index + 1) + ' av ' + job.total_windows +
-        ' · ' + job.source_rows + ' källrader · ' + job.converted_rows + ' konverterade';
+      progressText = (job.phase === 'copy' ? T('Kopierar') : T('Validerar')) + ' · ' +
+        T('fönster {current} av {total} · {rows} källrader · {converted} konverterade', {
+          current: Math.min(job.total_windows, job.window_index + 1), total: job.total_windows,
+          rows: job.source_rows, converted: job.converted_rows
+        });
     } else if (job.status === 'verified' || job.status === 'activated' || job.status === 'done') {
-      progressText = 'Validering klar · ' + job.source_rows + ' källrader · ' + job.converted_rows + ' konverterade';
+      progressText = T('Validering klar · {rows} källrader · {converted} konverterade', {
+        rows: job.source_rows, converted: job.converted_rows
+      });
     } else if (job.status === 'failed') {
-      progressText = 'Stannade i fasen ' + (job.phase === 'copy' ? 'Kopierar' : 'Validerar') + ' · ' + job.source_rows + ' källrader lästa';
+      progressText = T('Stannade i fasen {phase} · {rows} källrader lästa', {
+        phase: job.phase === 'copy' ? T('Kopierar') : T('Validerar'), rows: job.source_rows
+      });
     } else {
-      progressText = 'Staging-measurementen är borttagen. Källan är oförändrad.';
+      progressText = T('Staging-measurementen är borttagen. Källan är oförändrad.');
     }
     $('rebuildProgressText').textContent = progressText;
 
@@ -1509,9 +1552,9 @@
       '<div class="d-flex flex-wrap gap-2 mb-2">' +
       '<span class="badge text-bg-light">' + esc(job.bucket) + '</span>' +
       '<span class="badge text-bg-light"><code>' + esc(job.field) + '</code> → ' + esc(job.target_type) + '</span>' +
-      '<span class="badge text-bg-light">fönster ' + esc(job.window_seconds) + ' s</span></div>' +
-      '<div class="text-body-secondary">Intervall: ' + esc(fmtTime(job.range_start)) + ' – ' + esc(fmtTime(job.range_end)) +
-      ' · ' + esc(job.total_windows) + ' tidsfönster</div>';
+      '<span class="badge text-bg-light">' + esc(T('fönster')) + ' ' + esc(job.window_seconds) + ' s</span></div>' +
+      '<div class="text-body-secondary">' + esc(T('Intervall: ')) + esc(fmtTime(job.range_start)) + ' – ' + esc(fmtTime(job.range_end)) +
+      ' · ' + esc(job.total_windows) + esc(T(' tidsfönster')) + '</div>';
 
     const err = $('rebuildJobError');
     if (job.error) {
@@ -1524,7 +1567,7 @@
 
     if (job.field_counts && job.field_counts.length) {
       const shown = job.field_counts.slice(0, 24);
-      $('rebuildJobCounts').innerHTML = '<div class="fw-semibold mb-1">Rader per field (källa / staging)</div>' +
+      $('rebuildJobCounts').innerHTML = '<div class="fw-semibold mb-1">' + esc(T('Rader per field (källa / staging)')) + '</div>' +
         '<div class="d-flex flex-wrap gap-1">' + shown.map(function (c) {
           const cls = (c.expected === c.actual) ? 'text-bg-light' : 'text-bg-danger';
           return '<span class="badge ' + cls + '"><code>' + esc(c.field) + '</code>: ' + esc(c.expected) + ' / ' + esc(c.actual) + '</span>';
@@ -1551,18 +1594,18 @@
 
     let hint = '';
     if (job.status === 'running') {
-      hint = driving ? 'Jobbet kör ett tidsfönster i taget. Håll sidan öppen; om du lämnar sidan kan du fortsätta jobbet från listan.' :
-        'Jobbet är pausat mellan två steg. Klicka Fortsätt jobbet för att bearbeta nästa tidsfönster.';
+      hint = driving ? T('Jobbet kör ett tidsfönster i taget. Håll sidan öppen; om du lämnar sidan kan du fortsätta jobbet från listan.') :
+        T('Jobbet är pausat mellan två steg. Klicka Fortsätt jobbet för att bearbeta nästa tidsfönster.');
     } else if (job.status === 'verified') {
-      hint = 'Kontrollera gärna staging-measurementen i Utforska innan du aktiverar. Källan är oförändrad tills du tar bort den.';
+      hint = T('Kontrollera gärna staging-measurementen i Utforska innan du aktiverar. Källan är oförändrad tills du tar bort den.');
     } else if (job.status === 'activated') {
-      hint = 'Staging är verifierad och vald i Utforska. Kontrollera data och ta sedan bort den gamla measurementen med namnbekräftelse.';
+      hint = T('Staging är verifierad och vald i Utforska. Kontrollera data och ta sedan bort den gamla measurementen med namnbekräftelse.');
     } else if (job.status === 'failed') {
-      hint = 'Inget har aktiverats; källan är oförändrad. Ta bort staging-measurementen innan du eventuellt försöker igen.';
+      hint = T('Inget har aktiverats; källan är oförändrad. Ta bort staging-measurementen innan du eventuellt försöker igen.');
     } else if (job.status === 'done') {
-      hint = 'Klart. Den gamla measurementen är borttagen och staging-measurementen används.';
+      hint = T('Klart. Den gamla measurementen är borttagen och staging-measurementen används.');
     } else if (job.status === 'cancelled') {
-      hint = 'Staging-measurementen är borttagen. Källan är oförändrad.';
+      hint = T('Staging-measurementen är borttagen. Källan är oförändrad.');
     }
     $('rebuildJobHint').textContent = hint;
   }
@@ -1602,7 +1645,7 @@
           try {
             const cancelled = await api('rebuild.delete-staging', { id: id }, 'POST');
             setRebuildJob(cancelled);
-            notify('Rebuild-jobbet stoppades och staging-measurementen togs bort. Källan är oförändrad.', 'warning');
+            notify(T('Rebuild-jobbet stoppades och staging-measurementen togs bort. Källan är oförändrad.'), 'warning');
           } catch (e) { showError(e); }
           break;
         }
@@ -1620,13 +1663,13 @@
       const finalJob = state.rebuild.job;
       if (finalJob && finalJob.id === id) {
         if (finalJob.status === 'verified') {
-          notify('Staging-measurementen är verifierad. Granska den och aktivera när du är redo.', 'success', 9000);
+          notify(T('Staging-measurementen är verifierad. Granska den och aktivera när du är redo.'), 'success', 9000);
         } else if (finalJob.status === 'failed') {
-          notify('Rebuild-jobbet misslyckades: ' + (finalJob.error || 'okänt fel'), 'danger', 15000);
+          notify(T('Rebuild-jobbet misslyckades: {error}', { error: finalJob.error || T('okänt fel') }), 'danger', 15000);
         } else if (finalJob.status === 'cancelled') {
-          notify('Staging-measurementen togs bort.', 'info');
+          notify(T('Staging-measurementen togs bort.'), 'info');
         } else if (finalJob.status === 'activated' || finalJob.status === 'done') {
-          notify('Rebuild-jobbet är klart.', 'success');
+          notify(T('Rebuild-jobbet är klart.'), 'success');
         }
       }
     } finally {
@@ -1643,25 +1686,27 @@
     $('rebuildRefreshJobsBtn').addEventListener('click', function () { loadRebuildJobs().catch(showError); });
     $('rebuildStartBtn').addEventListener('click', async function () {
       if (!state.bucket || !state.measurement) {
-        notify('Välj bucket och measurement i Utforska först.', 'warning');
+        notify(T('Välj bucket och measurement i Utforska först.'), 'warning');
         return;
       }
       if (state.rebuild.driving) {
-        notify('Ett rebuild-jobb körs redan. Vänta tills det är klart.', 'warning');
+        notify(T('Ett rebuild-jobb körs redan. Vänta tills det är klart.'), 'warning');
         return;
       }
       const field = $('rebuildField').value.trim();
       const staging = $('rebuildStaging').value.trim();
       const target = $('rebuildTargetType').value;
       if (!field || !staging) {
-        notify('Ange både field och staging-measurement.', 'warning');
+        notify(T('Ange både field och staging-measurement.'), 'warning');
         return;
       }
       if (staging === state.measurement) {
-        notify('Staging-measurementen måste ha ett annat namn än källan.', 'warning');
+        notify(T('Staging-measurementen måste ha ett annat namn än källan.'), 'warning');
         return;
       }
-      if (!window.confirm('Starta en staging-ombyggnad av "' + state.measurement + '" till "' + staging + '"?\n\nAlla fields, taggar och tidsstämplar kopieras och fieldet "' + field + '" konverteras till ' + target + '. Källan ändras inte.')) return;
+      if (!window.confirm(T('Starta en staging-ombyggnad av "{source}" till "{staging}"?\n\nAlla fields, taggar och tidsstämplar kopieras och fieldet "{field}" konverteras till {target}. Källan ändras inte.', {
+        source: state.measurement, staging: staging, field: field, target: target
+      }))) return;
       $('rebuildStartBtn').disabled = true;
       try {
         const job = await withBusy(function () {
@@ -1670,7 +1715,7 @@
             source_measurement: state.measurement, staging_measurement: staging,
             field: field, target_type: target, window_seconds: Number($('rebuildWindow').value)
           }, 'POST');
-        }, 'Skapar rebuild-jobb…');
+        }, T('Skapar rebuild-jobb…'));
         setRebuildJob(job);
         await loadRebuildJobs();
         driveRebuild(job.id).catch(showError);
@@ -1684,7 +1729,7 @@
       const btn = ev.target.closest('button[data-rebuild-action="view"]');
       if (!btn) return;
       if (state.rebuild.driving) {
-        notify('Ett rebuild-jobb körs redan. Vänta tills det är klart.', 'warning');
+        notify(T('Ett rebuild-jobb körs redan. Vänta tills det är klart.'), 'warning');
         return;
       }
       const job = state.rebuild.jobs.find(function (j) { return j.id === btn.dataset.rebuildId; });
@@ -1696,35 +1741,35 @@
     $('rebuildStopBtn').addEventListener('click', function () {
       state.rebuild.stopRequested = true;
       $('rebuildStopBtn').disabled = true;
-      notify('Stoppar efter att det pågående tidsfönstret är klart…', 'info');
+      notify(T('Stoppar efter att det pågående tidsfönstret är klart…'), 'info');
     });
     $('rebuildActivateBtn').addEventListener('click', async function () {
       const job = state.rebuild.job;
       if (!job) return;
-      if (!window.confirm('Aktivera staging-measurementen "' + job.staging_measurement + '" i appen? Käll-measurementen finns kvar tills du tar bort den.')) return;
+      if (!window.confirm(T('Aktivera staging-measurementen "{staging}" i appen? Käll-measurementen finns kvar tills du tar bort den.', { staging: job.staging_measurement }))) return;
       $('rebuildActivateBtn').disabled = true;
       try {
-        const activated = await withBusy(function () { return api('rebuild.activate', { id: job.id }, 'POST'); }, 'Aktiverar staging…');
+        const activated = await withBusy(function () { return api('rebuild.activate', { id: job.id }, 'POST'); }, T('Aktiverar staging…'));
         setRebuildJob(activated);
         await loadMeasurements(activated.staging_measurement);
         refreshRebuildForm();
         await loadRebuildJobs();
-        notify('Staging-measurementen är aktiverad och vald i Utforska.', 'success');
+        notify(T('Staging-measurementen är aktiverad och vald i Utforska.'), 'success');
       } catch (e) { showError(e); }
       finally { $('rebuildActivateBtn').disabled = false; }
     });
     $('rebuildDeleteStagingBtn').addEventListener('click', async function () {
       const job = state.rebuild.job;
       if (!job) return;
-      if (!window.confirm('Ta bort staging-measurementen "' + job.staging_measurement + '"? All data i staging raderas. Källan är oförändrad.')) return;
+      if (!window.confirm(T('Ta bort staging-measurementen "{staging}"? All data i staging raderas. Källan är oförändrad.', { staging: job.staging_measurement }))) return;
       $('rebuildDeleteStagingBtn').disabled = true;
       try {
-        await withBusy(function () { return api('rebuild.delete-staging', { id: job.id }, 'POST'); }, 'Tar bort staging…');
+        await withBusy(function () { return api('rebuild.delete-staging', { id: job.id }, 'POST'); }, T('Tar bort staging…'));
         const fresh = await api('rebuild.status', { id: job.id });
         setRebuildJob(fresh);
         if (state.measurement === job.staging_measurement) await loadMeasurements();
         await loadRebuildJobs();
-        notify('Staging-measurementen togs bort.', 'success');
+        notify(T('Staging-measurementen togs bort.'), 'success');
       } catch (e) { showError(e); }
       finally { $('rebuildDeleteStagingBtn').disabled = false; }
     });
@@ -1749,12 +1794,12 @@
       try {
         const done = await withBusy(function () {
           return api('rebuild.delete-source', { id: job.id, confirm_name: job.source_measurement }, 'POST');
-        }, 'Tar bort den gamla measurementen…');
+        }, T('Tar bort den gamla measurementen…'));
         bootstrap.Modal.getOrCreateInstance($('rebuildDeleteModal')).hide();
         setRebuildJob(done);
         await loadRebuildJobs();
         if (state.measurement === job.source_measurement) await loadMeasurements();
-        notify('Den gamla measurementen togs bort. Staging-measurementen är kvar och används.', 'success', 9000);
+        notify(T('Den gamla measurementen togs bort. Staging-measurementen är kvar och används.'), 'success', 9000);
       } catch (e) {
         showError(e);
         $('rebuildDeleteConfirmBtn').disabled = false;
@@ -1779,17 +1824,17 @@
         const current = $('currentPassword').value;
         const next = $('newPassword').value;
         const confirm = $('confirmPassword').value;
-        if (next !== confirm) { notify('De nya lösenorden matchar inte.', 'warning'); return; }
-        if (next.length < 10) { notify('Det nya lösenordet måste vara minst 10 tecken.', 'warning'); return; }
+        if (next !== confirm) { notify(T('De nya lösenorden matchar inte.'), 'warning'); return; }
+        if (next.length < 10) { notify(T('Det nya lösenordet måste vara minst 10 tecken.'), 'warning'); return; }
         try {
           const res = await withBusy(function () {
             return api('password.change', { current_password: current, new_password: next }, 'POST');
-          }, 'Byter lösenord…');
+          }, T('Byter lösenord…'));
           csrf = res.csrf || csrf;
           const title = document.querySelector('meta[name="csrf-token"]');
           if (title) title.content = csrf;
           $('passwordForm').reset();
-          notify(res.message || 'Lösenordet har ändrats.', 'success');
+          notify(res.message || T('Lösenordet har ändrats.'), 'success');
         } catch (e) { showError(e); }
       });
     }
@@ -1807,7 +1852,7 @@
       try {
         await withBusy(async function () {
           await loadMeasurements();
-        }, 'Uppdaterar…');
+        }, T('Uppdaterar…'));
       } catch (e) { showError(e); }
     });
     $('bucketSelect').addEventListener('change', async function () {
@@ -1819,7 +1864,7 @@
       destroyChart();
       if (state.table) state.table.clear().draw();
       updateSelectionUi();
-      try { await withBusy(loadMeasurements, 'Hämtar measurements…'); } catch (e) { showError(e); }
+      try { await withBusy(loadMeasurements, T('Hämtar measurements…')); } catch (e) { showError(e); }
     });
     $('measurementSelect').addEventListener('change', async function () {
       state.measurement = this.value || null;
@@ -1829,12 +1874,12 @@
       if (state.table) state.table.clear().draw();
       updateSelectionUi();
       destroyChart();
-      try { await withBusy(async function () { await loadFieldsAndTags(); await loadData(); }, 'Hämtar fields och data…'); } catch (e) { showError(e); }
+      try { await withBusy(async function () { await loadFieldsAndTags(); await loadData(); }, T('Hämtar fields och data…')); } catch (e) { showError(e); }
     });
     $('fieldSelect').addEventListener('change', function () { if (state.measurement) loadData(); });
     $('limitSelect').addEventListener('change', function () { if (state.measurement) loadData(); });
     $('lookbackSelect').addEventListener('change', async function () {
-      try { await withBusy(loadMeasurements, 'Uppdaterar metadata…'); } catch (e) { showError(e); }
+      try { await withBusy(loadMeasurements, T('Uppdaterar metadata…')); } catch (e) { showError(e); }
     });
     $('chartResolution').addEventListener('change', buildChart);
     $('chartNormalize').addEventListener('change', buildChart);
@@ -1853,7 +1898,7 @@
       if (entry[1] !== undefined && entry[1] !== null && entry[1] !== '') q.append(entry[0], String(entry[1]));
     });
     window.location.href = 'api.php?action=export&' + q.toString();
-    notify('Exporten laddas ner. Den är begränsad till serverns maxgräns – minska tidsintervallet för fullständig export av stora data.', 'info', 7000);
+    notify(T('Exporten laddas ner. Den är begränsad till serverns maxgräns – minska tidsintervallet för fullständig export av stora data.'), 'info', 7000);
   }
 
   function bindTabs() {
@@ -1863,6 +1908,8 @@
   }
 
   async function boot() {
+    await loadLocaleData();
+    bindLanguageLinks();
     setDefaultTimes();
     updateAccountInfo();
     bindTheme();
@@ -1891,7 +1938,7 @@
       } catch (e) {
         showError(e);
       }
-    }, 'Laddar applikationen…');
+    }, T('Laddar applikationen…'));
 
     const hash = (window.location.hash || '').replace('#', '');
     if (hash && document.querySelector('#mainTabs [data-section="' + hash.replace(/[^a-z-]/g, '') + '"]')) {

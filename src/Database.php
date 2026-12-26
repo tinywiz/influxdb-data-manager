@@ -41,7 +41,7 @@ final class Database
     {
         $version = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
         if ($version > self::SCHEMA_VERSION) {
-            throw new RuntimeException('Databasen har en nyare schema-version än applikationen. Uppgradera applikationen först.');
+            throw new RuntimeException(t('Databasen har en nyare schema-version än applikationen. Uppgradera applikationen först.'));
         }
         if ($version === self::SCHEMA_VERSION) {
             return;

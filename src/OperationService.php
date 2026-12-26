@@ -17,7 +17,7 @@ final class OperationService
             ? (int)$input['connection_id']
             : (ConnectionService::activeId($userId) ?? 0);
         if ($connId <= 0) {
-            throw new ApiException('Ingen InfluxDB-anslutning är konfigurerad.', 422);
+            throw new ApiException(t('Ingen InfluxDB-anslutning är konfigurerad.'), 422);
         }
         $connection = ConnectionService::get($connId);
         $token = ConnectionService::tokenFor($connection);
@@ -36,21 +36,21 @@ final class OperationService
     private static function normalizeSelection(mixed $raw): array
     {
         if (!is_array($raw) || $raw === []) {
-            throw new InvalidArgumentException('Du måste välja minst en datapunkt.');
+            throw new InvalidArgumentException(t('Du måste välja minst en datapunkt.'));
         }
         if (count($raw) > 5000) {
-            throw new InvalidArgumentException('För många valda rader (max 5000).');
+            throw new InvalidArgumentException(t('För många valda rader (max 5000).'));
         }
         $out = [];
         foreach ($raw as $item) {
             if (!is_array($item)) {
-                throw new InvalidArgumentException('Ogiltigt urval.');
+                throw new InvalidArgumentException(t('Ogiltigt urval.'));
             }
             $time = validate_rfc3339((string)($item['time'] ?? ''), 'Tid');
             $measurement = validate_measurement((string)($item['measurement'] ?? ''));
             $tagsRaw = $item['tags'] ?? [];
             if (!is_array($tagsRaw)) {
-                throw new InvalidArgumentException('Ogiltiga taggar i urvalet.');
+                throw new InvalidArgumentException(t('Ogiltiga taggar i urvalet.'));
             }
             $tags = ImportParser::normalizeTags($tagsRaw);
             $field = null;
@@ -107,7 +107,7 @@ final class OperationService
         $ctx = self::context($input, $userId);
         $bucket = validate_bucket((string)($input['bucket'] ?? ''));
         if ($bucket === '') {
-            throw new InvalidArgumentException('Bucket krävs.');
+            throw new InvalidArgumentException(t('Bucket krävs.'));
         }
         $kind = (string)($input['kind'] ?? '');
         if ($kind === 'import') {
@@ -121,7 +121,7 @@ final class OperationService
                 'timestamp' => self::buildTimestampPlan($selection, $params, $ctx, $bucket),
                 'measurement' => self::buildMeasurementPlan($selection, $params, $ctx, $bucket),
                 'copy' => self::buildCopyPlan($selection, $params, $ctx, $bucket),
-                default => throw new InvalidArgumentException('Okänd åtgärdstyp.'),
+                default => throw new InvalidArgumentException(t('Okänd åtgärdstyp.')),
             };
         }
         $plan['created_at'] = time();
@@ -141,7 +141,7 @@ final class OperationService
         $dedup = [];
         foreach ($selection as $item) {
             if ($item['field'] === null) {
-                throw new InvalidArgumentException('Field krävs för värdeändringar.');
+                throw new InvalidArgumentException(t('Field krävs för värdeändringar.'));
             }
             $k = QueryService::pointKey($item['time'], $item['measurement'], $item['tags']) . "\x1f" . $item['field'];
             $dedup[$k] = $item;
@@ -154,15 +154,15 @@ final class OperationService
             $targetType = null;
         }
         $titles = [
-            'set' => 'Ange nya field-värden',
-            'multiply' => 'Multiplicera field-värden',
-            'divide' => 'Dividera field-värden',
-            'add' => 'Addera till field-värden',
-            'subtract' => 'Subtrahera från field-värden',
-            'convert' => 'Konvertera datatyper',
+            'set' => t('Ange nya field-värden'),
+            'multiply' => t('Multiplicera field-värden'),
+            'divide' => t('Dividera field-värden'),
+            'add' => t('Addera till field-värden'),
+            'subtract' => t('Subtrahera från field-värden'),
+            'convert' => t('Konvertera datatyper'),
         ];
         if (!in_array($operation, ValueTransformer::OPERATIONS, true)) {
-            throw new InvalidArgumentException('Välj en giltig åtgärd.');
+            throw new InvalidArgumentException(t('Välj en giltig åtgärd.'));
         }
         $plan = self::basePlan('transform', $titles[$operation], $ctx, $bucket);
         $points = $ctx['query']->fetchPoints($bucket, self::selectorsFromSelection($selection), true, $ctx['org']);
@@ -175,7 +175,7 @@ final class OperationService
             $point = $points[$pkey];
             $field = (string)$item['field'];
             if (!isset($point['fields'][$field])) {
-                throw new ApiException('Field-värdet "' . $field . '" kunde inte hittas längre. Uppdatera data och försök igen.', 409);
+                throw new ApiException(t('Field-värdet "') . $field . t('" kunde inte hittas längre. Uppdatera data och försök igen.'), 409);
             }
             $before = $point['fields'][$field];
             try {
@@ -210,12 +210,12 @@ final class OperationService
         }
         $plan['counts'] = ['points' => count($uniquePoints), 'fields' => count($selection)];
         if ($typeChanged) {
-            $plan['warnings'][] = 'Ett eller flera värden byter datatyp. InfluxDB lagrar field-typ per shard; om typen redan är etablerad i sharden kan skrivningen nekas.';
+            $plan['warnings'][] = t('Ett eller flera värden byter datatyp. InfluxDB lagrar field-typ per shard; om typen redan är etablerad i sharden kan skrivningen nekas.');
         }
         if ($unchanged > 0 && $unchanged === count($selection)) {
-            $plan['warnings'][] = 'Åtgärden ändrar inga värden (alla är redan lika med resultatet).';
+            $plan['warnings'][] = t('Åtgärden ändrar inga värden (alla är redan lika med resultatet).');
         }
-        $plan['warnings'][] = 'Ändringar skriver över field-värdet på samma datapunkt. Övriga fields påverkas inte.';
+        $plan['warnings'][] = t('Ändringar skriver över field-värdet på samma datapunkt. Övriga fields påverkas inte.');
         return $plan;
     }
 
@@ -225,7 +225,7 @@ final class OperationService
     private static function buildDeletePlan(array $selection, array $ctx, string $bucket): array
     {
         $points = $ctx['query']->fetchPoints($bucket, self::selectorsFromSelection($selection), true, $ctx['org']);
-        $plan = self::basePlan('delete', 'Radera datapunkter', $ctx, $bucket);
+        $plan = self::basePlan('delete', t('Radera datapunkter'), $ctx, $bucket);
         $fields = 0;
         foreach ($points as $point) {
             foreach ($point['fields'] as $field => $f) {
@@ -245,8 +245,8 @@ final class OperationService
             $plan['deletes'][] = ['time' => $point['time'], 'measurement' => $point['measurement'], 'tags' => $point['tags']];
         }
         $plan['counts'] = ['points' => count($points), 'fields' => $fields];
-        $plan['warnings'][] = 'Radering tar bort hela InfluxDB-punkten: samtliga field-värden med samma measurement, taggar och tidpunkt försvinner. Det går inte att ångra.';
-        $plan['title'] = 'Radera ' . count($points) . ' datapunkter (' . $fields . ' field-värden)';
+        $plan['warnings'][] = t('Radering tar bort hela InfluxDB-punkten: samtliga field-värden med samma measurement, taggar och tidpunkt försvinner. Det går inte att ångra.');
+        $plan['title'] = t('Radera ') . count($points) . t(' datapunkter (') . $fields . t(' field-värden)');
         return $plan;
     }
 
@@ -259,22 +259,22 @@ final class OperationService
         if ($mode === 'add') {
             $deltaRaw = trim((string)($params['delta_seconds'] ?? ''));
             if (!preg_match('/^-?\d{1,10}$/', $deltaRaw)) {
-                throw new InvalidArgumentException('Ange ett heltal fler sekunder att flytta tidpunkterna med (kan vara negativt).');
+                throw new InvalidArgumentException(t('Ange ett heltal fler sekunder att flytta tidpunkterna med (kan vara negativt).'));
             }
             $deltaSeconds = (int)$deltaRaw;
             if ($deltaSeconds === 0) {
-                throw new InvalidArgumentException('Tidsförskjutningen kan inte vara 0 sekunder.');
+                throw new InvalidArgumentException(t('Tidsförskjutningen kan inte vara 0 sekunder.'));
             }
             if (abs($deltaSeconds) > 315_360_000) {
-                throw new InvalidArgumentException('Tidsförskjutningen är för stor (max 10 år).');
+                throw new InvalidArgumentException(t('Tidsförskjutningen är för stor (max 10 år).'));
             }
         } elseif ($mode === 'set') {
             $newTimeFixed = validate_rfc3339((string)($params['new_time'] ?? ''), 'Ny tid');
         } else {
-            throw new InvalidArgumentException('Ogiltigt tidsläge.');
+            throw new InvalidArgumentException(t('Ogiltigt tidsläge.'));
         }
         $points = $ctx['query']->fetchPoints($bucket, self::selectorsFromSelection($selection), true, $ctx['org']);
-        $plan = self::basePlan('timestamp', 'Flytta tidpunkter', $ctx, $bucket);
+        $plan = self::basePlan('timestamp', t('Flytta tidpunkter'), $ctx, $bucket);
         $destinations = [];
         $destSources = [];
         $validSources = [];
@@ -282,17 +282,17 @@ final class OperationService
         foreach ($points as $pkey => $point) {
             $newNs = $mode === 'add' ? rfc3339_to_ns($point['time']) + $deltaSeconds * 1_000_000_000 : rfc3339_to_ns($newTimeFixed);
             if (!is_int($newNs)) {
-                self::addError($plan, 'Den nya tiden för ' . $point['time'] . ' ligger utanför det intervall som stöds.');
+                self::addError($plan, t('Den nya tiden för ') . $point['time'] . t(' ligger utanför det intervall som stöds.'));
                 continue;
             }
             $newTime = ns_to_rfc3339($newNs);
             $destKey = QueryService::pointKey($newTime, $point['measurement'], $point['tags']);
             if ($destKey === $pkey) {
-                self::addError($plan, 'Tidpunkten ' . $point['time'] . ' ändras inte av åtgärden.');
+                self::addError($plan, t('Tidpunkten ') . $point['time'] . t(' ändras inte av åtgärden.'));
                 continue;
             }
             if (isset($destSources[$destKey])) {
-                self::addError($plan, 'Två valda punkter skulle få samma nya tid (' . $newTime . ') för samma measurement och taggar.');
+                self::addError($plan, t('Två valda punkter skulle få samma nya tid (') . $newTime . t(') för samma measurement och taggar.'));
                 continue;
             }
             $destSources[$destKey] = $pkey;
@@ -304,7 +304,7 @@ final class OperationService
             foreach ($destinations as $dest) {
                 $dk = QueryService::pointKey($dest['time'], $dest['measurement'], $dest['tags']);
                 if (isset($existing[$dk])) {
-                    self::addError($plan, 'En datapunkt finns redan vid måltiden ' . $dest['time'] . ' för measurement "' . $dest['measurement'] . '". Flytten blockeras för att undvika att befintliga värden skrivs över.');
+                    self::addError($plan, t('En datapunkt finns redan vid måltiden ') . $dest['time'] . t(' för measurement "') . $dest['measurement'] . t('". Flytten blockeras för att undvika att befintliga värden skrivs över.'));
                 }
             }
         }
@@ -335,9 +335,9 @@ final class OperationService
             $plan['deletes'][] = ['time' => $point['time'], 'measurement' => $point['measurement'], 'tags' => $point['tags']];
         }
         $plan['counts'] = ['points' => count($validSources), 'fields' => $fields];
-        $plan['warnings'][] = 'Varje utvald datapunkt flyttas med alla sina field-värden: nya punkter skrivs först, därefter raderas originalen. Om skrivningen misslyckas utförs inga raderingar.';
+        $plan['warnings'][] = t('Varje utvald datapunkt flyttas med alla sina field-värden: nya punkter skrivs först, därefter raderas originalen. Om skrivningen misslyckas utförs inga raderingar.');
         if ($mode === 'set' && count($points) > 1) {
-            $plan['warnings'][] = 'Alla valda punkter får samma nya tid. Om de delar measurement och taggar skapas en kollision.';
+            $plan['warnings'][] = t('Alla valda punkter får samma nya tid. Om de delar measurement och taggar skapas en kollision.');
         }
         return $plan;
     }
@@ -345,14 +345,14 @@ final class OperationService
     /** @param list<array{time:string,measurement:string,tags:array<string,string>,field:?string}> $selection */
     private static function buildMeasurementPlan(array $selection, array $params, array $ctx, string $bucket): array
     {
-        $newMeasurement = validate_measurement((string)($params['new_measurement'] ?? ''), 'Ny measurement');
+        $newMeasurement = validate_measurement((string)($params['new_measurement'] ?? ''), t('Ny measurement'));
         $points = $ctx['query']->fetchPoints($bucket, self::selectorsFromSelection($selection), true, $ctx['org']);
-        $plan = self::basePlan('measurement', 'Byt measurement', $ctx, $bucket);
+        $plan = self::basePlan('measurement', t('Byt measurement'), $ctx, $bucket);
         $destinations = [];
         $allValid = true;
         foreach ($points as $point) {
             if ($point['measurement'] === $newMeasurement) {
-                self::addError($plan, 'Measurement är redan "' . $newMeasurement . '" för tidpunkten ' . $point['time'] . '.');
+                self::addError($plan, t('Measurement är redan "') . $newMeasurement . t('" för tidpunkten ') . $point['time'] . '.');
                 $allValid = false;
                 continue;
             }
@@ -363,7 +363,7 @@ final class OperationService
             foreach ($destinations as $dest) {
                 $dk = QueryService::pointKey($dest['time'], $dest['measurement'], $dest['tags']);
                 if (isset($existing[$dk])) {
-                    self::addError($plan, 'En datapunkt finns redan i measurement "' . $newMeasurement . '" vid ' . $dest['time'] . '. Flytten blockeras för att undvika att befintliga värden skrivs över.');
+                    self::addError($plan, t('En datapunkt finns redan i measurement "') . $newMeasurement . t('" vid ') . $dest['time'] . t('. Flytten blockeras för att undvika att befintliga värden skrivs över.'));
                     $allValid = false;
                 }
             }
@@ -399,8 +399,8 @@ final class OperationService
             $plan['deletes'] = [];
         }
         $plan['counts'] = ['points' => count($points), 'fields' => $fields];
-        $plan['warnings'][] = 'Alla field-värden flyttas till den nya measurementen. Nya punkter skrivs först; originalen raderas därefter. Om skrivningen misslyckas utförs inga raderingar.';
-        $plan['warnings'][] = 'Datatypsschemat kan skilja mellan measurements. En skrivning kan nekas om typen inte är kompatibel i sharden.';
+        $plan['warnings'][] = t('Alla field-värden flyttas till den nya measurementen. Nya punkter skrivs först; originalen raderas därefter. Om skrivningen misslyckas utförs inga raderingar.');
+        $plan['warnings'][] = t('Datatypsschemat kan skilja mellan measurements. En skrivning kan nekas om typen inte är kompatibel i sharden.');
         return $plan;
     }
 
@@ -410,25 +410,25 @@ final class OperationService
         $targetBucket = validate_bucket((string)($params['target_bucket'] ?? ''));
         $targetBucket = validate_bucket($targetBucket);
         if ($targetBucket === '') {
-            throw new InvalidArgumentException('Mål-bucket krävs.');
+            throw new InvalidArgumentException(t('Mål-bucket krävs.'));
         }
         $targetMeasurementRaw = trim((string)($params['target_measurement'] ?? ''));
-        $targetMeasurement = $targetMeasurementRaw === '' ? null : validate_measurement($targetMeasurementRaw, 'Mål-measurement');
+        $targetMeasurement = $targetMeasurementRaw === '' ? null : validate_measurement($targetMeasurementRaw, t('Mål-measurement'));
         $deltaRaw = trim((string)($params['delta_seconds'] ?? '0'));
         if (!preg_match('/^-?\d{1,10}$/', $deltaRaw)) {
-            throw new InvalidArgumentException('Tidsförskjutning måste vara ett heltal sekunder.');
+            throw new InvalidArgumentException(t('Tidsförskjutning måste vara ett heltal sekunder.'));
         }
         $deltaSeconds = (int)$deltaRaw;
         if (abs($deltaSeconds) > 315_360_000) {
-            throw new InvalidArgumentException('Tidsförskjutningen är för stor (max 10 år).');
+            throw new InvalidArgumentException(t('Tidsförskjutningen är för stor (max 10 år).'));
         }
         $buckets = $ctx['client']->buckets($ctx['org']);
         $bucketNames = array_column($buckets, 'name');
         if (!in_array($targetBucket, $bucketNames, true)) {
-            throw new InvalidArgumentException('Mål-bucketen "' . $targetBucket . '" hittades inte eller så saknar token åtkomst till den.');
+            throw new InvalidArgumentException(t('Mål-bucketen "') . $targetBucket . t('" hittades inte eller så saknar token åtkomst till den.'));
         }
         $points = $ctx['query']->fetchPoints($bucket, self::selectorsFromSelection($selection), true, $ctx['org']);
-        $plan = self::basePlan('copy', 'Kopiera datapunkter', $ctx, $bucket);
+        $plan = self::basePlan('copy', t('Kopiera datapunkter'), $ctx, $bucket);
         $plan['target_bucket'] = $targetBucket;
         $plan['target_measurement'] = $targetMeasurement;
         $destinations = [];
@@ -437,13 +437,13 @@ final class OperationService
             $newMeasurement = $targetMeasurement ?? $point['measurement'];
             $newNs = rfc3339_to_ns($point['time']) + $deltaSeconds * 1_000_000_000;
             if (!is_int($newNs)) {
-                self::addError($plan, 'Den nya tiden för ' . $point['time'] . ' ligger utanför det intervall som stöds.');
+                self::addError($plan, t('Den nya tiden för ') . $point['time'] . t(' ligger utanför det intervall som stöds.'));
                 continue;
             }
             $newTime = $deltaSeconds === 0 ? $point['time'] : ns_to_rfc3339($newNs);
             $dk = QueryService::pointKey($newTime, $newMeasurement, $point['tags']);
             if ($targetBucket === $bucket && $newTime === $point['time'] && $newMeasurement === $point['measurement']) {
-                self::addError($plan, 'Käll- och målidentiteten är identisk för ' . $point['time'] . '. Ändra mål-bucket, measurement eller tid.');
+                self::addError($plan, t('Käll- och målidentiteten är identisk för ') . $point['time'] . t('. Ändra mål-bucket, measurement eller tid.'));
                 continue;
             }
             $destinations[] = ['time' => $newTime, 'measurement' => $newMeasurement, 'tags' => $point['tags']];
@@ -453,7 +453,7 @@ final class OperationService
             $existing = $ctx['query']->fetchPoints($targetBucket, $destinations, false, $ctx['org']);
             foreach ($destInfo as $pkey => $info) {
                 if (isset($existing[$info['key']])) {
-                    self::addError($plan, 'Målet ' . $info['time'] . ' i "' . $targetBucket . '" (measurement "' . $info['measurement'] . '") finns redan. Kopian blockeras för att undvika att befintliga värden skrivs över.');
+                    self::addError($plan, t('Målet ') . $info['time'] . t(' i "') . $targetBucket . t('" (measurement "') . $info['measurement'] . t('") finns redan. Kopian blockeras för att undvika att befintliga värden skrivs över.'));
                 }
             }
         }
@@ -485,7 +485,7 @@ final class OperationService
             $plan['writes'][] = ['bucket' => $targetBucket, 'time' => $info['time'], 'measurement' => $info['measurement'], 'tags' => $point['tags'], 'fields' => $writeFields];
         }
         $plan['counts'] = ['points' => count($destInfo), 'fields' => $fields];
-        $plan['warnings'][] = 'Kopierade punkter skrivs till målet; originalen lämnas orörda. Kollisioner med befintliga målpunkter blockeras.';
+        $plan['warnings'][] = t('Kopierade punkter skrivs till målet; originalen lämnas orörda. Kollisioner med befintliga målpunkter blockeras.');
         return $plan;
     }
 
@@ -495,7 +495,7 @@ final class OperationService
         $data = (string)($input['data'] ?? '');
         $rows = ImportParser::parse($format, $data);
         $writes = ImportParser::groupWrites($rows);
-        $plan = self::basePlan('import', 'Importera data', $ctx, $bucket);
+        $plan = self::basePlan('import', t('Importera data'), $ctx, $bucket);
         $existing = [];
         if (count($writes) <= 500) {
             $selectors = array_map(static fn(array $w): array => ['time' => $w['time'], 'measurement' => $w['measurement'], 'tags' => $w['tags']], $writes);
@@ -526,15 +526,15 @@ final class OperationService
             $plan['writes'][] = ['bucket' => $bucket, 'time' => $w['time'], 'measurement' => $w['measurement'], 'tags' => $w['tags'], 'fields' => $w['fields']];
         }
         $plan['counts'] = ['points' => count($writes), 'fields' => $fieldCount];
-        $plan['warnings'][] = 'Importen skriver över befintliga field-värden med samma measurement, taggar, tid och field. Övriga fields påverkas inte.';
+        $plan['warnings'][] = t('Importen skriver över befintliga field-värden med samma measurement, taggar, tid och field. Övriga fields påverkas inte.');
         if (count($writes) > 500) {
-            $plan['warnings'][] = 'Kontroll av befintliga värden hoppades över för stora importer (fler än 500 punkter). Kontrollera urvalet i tabellen efter importen.';
+            $plan['warnings'][] = t('Kontroll av befintliga värden hoppades över för stora importer (fler än 500 punkter). Kontrollera urvalet i tabellen efter importen.');
         }
         if ($overwrite > 0) {
-            $plan['warnings'][] = $overwrite . ' befintliga field-värden kommer att skrivas över.';
+            $plan['warnings'][] = $overwrite . t(' befintliga field-värden kommer att skrivas över.');
         }
-        $plan['warnings'][] = 'InfluxDB lagrar datatyp per field och shard. En typkonflikt kan göra att en del av importen nekas.';
-        $plan['title'] = 'Importera ' . $fieldCount . ' field-värden (' . count($writes) . ' datapunkter)';
+        $plan['warnings'][] = t('InfluxDB lagrar datatyp per field och shard. En typkonflikt kan göra att en del av importen nekas.');
+        $plan['title'] = t('Importera ') . $fieldCount . t(' field-värden (') . count($writes) . t(' datapunkter)');
         return $plan;
     }
 
@@ -546,7 +546,7 @@ final class OperationService
     {
         $plan = PreviewStore::consume($previewId, $userId);
         if (!empty($plan['errors'])) {
-            throw new ApiException('Förhandsgranskningen innehåller fel och kan inte tillämpas. Skapa en ny förhandsgranskning.', 422);
+            throw new ApiException(t('Förhandsgranskningen innehåller fel och kan inte tillämpas. Skapa en ny förhandsgranskning.'), 422);
         }
         $connection = ConnectionService::get((int)$plan['connection_id']);
         $token = ConnectionService::tokenFor($connection);
@@ -648,20 +648,20 @@ final class OperationService
         ?string $writeFailure
     ): string {
         if (!$writesOk) {
-            $msg = 'Skrivningen till InfluxDB misslyckades: ' . ($writeFailure ?? 'okänt fel')
-                . ' Inga raderingar har utförts. Kontrollera data innan du försöker igen – en del poster kan redan ha skrivits.';
+            $msg = t('Skrivningen till InfluxDB misslyckades: ') . ($writeFailure ?? t('okänt fel'))
+                . t(' Inga raderingar har utförts. Kontrollera data innan du försöker igen – en del poster kan redan ha skrivits.');
             return $msg;
         }
         $base = match ($kind) {
-            'transform' => $fieldsWritten . ' field-värden uppdaterades.',
-            'import' => $fieldsWritten . ' field-värden importerades.',
-            'delete' => $pointsDeleted . ' av ' . $deleteTotal . ' datapunkter raderades.',
-            'timestamp', 'measurement' => $pointsDeleted . ' av ' . $deleteTotal . ' datapunkter flyttades (' . $fieldsWritten . ' field-värden skrevs).',
-            'copy' => $fieldsWritten . ' field-värden kopierades till målet.',
-            default => $fieldsWritten . ' field-värden skrevs.',
+            'transform' => $fieldsWritten . t(' field-värden uppdaterades.'),
+            'import' => $fieldsWritten . t(' field-värden importerades.'),
+            'delete' => $pointsDeleted . t(' av ') . $deleteTotal . t(' datapunkter raderades.'),
+            'timestamp', 'measurement' => $pointsDeleted . t(' av ') . $deleteTotal . t(' datapunkter flyttades (') . $fieldsWritten . t(' field-värden skrevs).'),
+            'copy' => $fieldsWritten . t(' field-värden kopierades till målet.'),
+            default => $fieldsWritten . t(' field-värden skrevs.'),
         };
         if ($deleteErrors !== []) {
-            $base .= ' ' . count($deleteErrors) . ' radering(ar) misslyckades. Originals poster kan finnas kvar; skapa en ny förhandsgranskning för att försöka igen.';
+            $base .= ' ' . count($deleteErrors) . t(' radering(ar) misslyckades. Originals poster kan finnas kvar; skapa en ny förhandsgranskning för att försöka igen.');
         }
         return $base;
     }

@@ -170,7 +170,7 @@ final class Auth
     {
         self::boot();
         if (!is_string($token) || $token === '' || !hash_equals((string)self::$session['csrf'], $token)) {
-            throw new ApiException('Ogiltig CSRF-token. Ladda om sidan och försök igen.', 403);
+            throw new ApiException(t('Ogiltig CSRF-token. Ladda om sidan och försök igen.'), 403);
         }
     }
 
@@ -201,7 +201,7 @@ final class Auth
     {
         $user = self::userOrNull();
         if ($user === null) {
-            throw new ApiException('Du måste logga in.', 401);
+            throw new ApiException(t('Du måste logga in.'), 401);
         }
         return $user;
     }
@@ -210,7 +210,7 @@ final class Auth
     {
         $user = self::requireUser();
         if (role_level((string)$user['role']) < (self::ROLES[$minimum] ?? 99)) {
-            throw new ApiException('Du saknar behörighet för den här åtgärden.', 403);
+            throw new ApiException(t('Du saknar behörighet för den här åtgärden.'), 403);
         }
         return $user;
     }
@@ -224,7 +224,7 @@ final class Auth
     {
         $username = trim($username);
         if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/', $username)) {
-            throw new InvalidArgumentException('Användarnamnet måste vara 3–64 tecken och får bara innehålla A–Z, a–z, siffror, punkt, bindestreck och understreck.');
+            throw new InvalidArgumentException(t('Användarnamnet måste vara 3–64 tecken och får bara innehålla A–Z, a–z, siffror, punkt, bindestreck och understreck.'));
         }
         return $username;
     }
@@ -232,7 +232,7 @@ final class Auth
     private static function validatePassword(string $password): void
     {
         if (strlen($password) < 10 || strlen($password) > 200) {
-            throw new InvalidArgumentException('Lösenordet måste vara minst 10 tecken.');
+            throw new InvalidArgumentException(t('Lösenordet måste vara minst 10 tecken.'));
         }
     }
 
@@ -241,7 +241,7 @@ final class Auth
         $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
         $hash = password_hash($password, $algo);
         if ($hash === false) {
-            throw new RuntimeException('Kunde inte hasha lösenordet.');
+            throw new RuntimeException(t('Kunde inte hasha lösenordet.'));
         }
         return $hash;
     }
@@ -249,7 +249,7 @@ final class Auth
     private static function validateRole(string $role): string
     {
         if (!isset(self::ROLES[$role])) {
-            throw new InvalidArgumentException('Ogiltig roll.');
+            throw new InvalidArgumentException(t('Ogiltig roll.'));
         }
         return $role;
     }
@@ -267,7 +267,7 @@ final class Auth
             $stmt->execute([$username, self::hashPassword($password), $role, $now, $now]);
         } catch (PDOException $e) {
             if (str_contains($e->getMessage(), 'UNIQUE')) {
-                throw new ApiException('Användarnamnet är redan upptaget.', 409);
+                throw new ApiException(t('Användarnamnet är redan upptaget.'), 409);
             }
             throw $e;
         }
@@ -297,18 +297,18 @@ final class Auth
     {
         $user = self::findUser($id);
         if ($user === null) {
-            throw new ApiException('Användaren hittades inte.', 404);
+            throw new ApiException(t('Användaren hittades inte.'), 404);
         }
         if ($role !== null) {
             $role = self::validateRole($role);
             if ($user['role'] === 'admin' && $role !== 'admin' && self::adminCount() <= 1) {
-                throw new ApiException('Minst en administratör måste finnas kvar.', 422);
+                throw new ApiException(t('Minst en administratör måste finnas kvar.'), 422);
             }
             Database::pdo()->prepare('UPDATE users SET role = ?, updated_at = ? WHERE id = ?')->execute([$role, time(), $id]);
         }
         if ($password !== null && $password !== '') {
             if (self::userId() === $id) {
-                throw new ApiException('Använd "Byt lösenord" för ditt eget konto.', 422);
+                throw new ApiException(t('Använd "Byt lösenord" för ditt eget konto.'), 422);
             }
             self::validatePassword($password);
             Database::pdo()->prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
@@ -321,13 +321,13 @@ final class Auth
     {
         $user = self::findUser($id);
         if ($user === null) {
-            throw new ApiException('Användaren hittades inte.', 404);
+            throw new ApiException(t('Användaren hittades inte.'), 404);
         }
         if (self::userId() === $id) {
-            throw new ApiException('Du kan inte ta bort ditt eget konto.', 422);
+            throw new ApiException(t('Du kan inte ta bort ditt eget konto.'), 422);
         }
         if ($user['role'] === 'admin' && self::adminCount() <= 1) {
-            throw new ApiException('Minst en administratör måste finnas kvar.', 422);
+            throw new ApiException(t('Minst en administratör måste finnas kvar.'), 422);
         }
         Database::pdo()->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
     }
@@ -346,7 +346,7 @@ final class Auth
         $username = trim($username);
         $ip = client_ip();
         if (self::isThrottled($username, $ip)) {
-            throw new ApiException('För många misslyckade inloggningsförsök. Vänta 15 minuter och försök igen.', 429);
+            throw new ApiException(t('För många misslyckade inloggningsförsök. Vänta 15 minuter och försök igen.'), 429);
         }
         $stmt = Database::pdo()->prepare('SELECT * FROM users WHERE username = ?');
         $stmt->execute([$username]);
@@ -360,7 +360,7 @@ final class Auth
             if ($user === null) {
                 password_verify($password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
             }
-            throw new ApiException('Fel användarnamn eller lösenord.', 401);
+            throw new ApiException(t('Fel användarnamn eller lösenord.'), 401);
         }
         if (password_needs_rehash((string)$user['password_hash'], defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT)) {
             Database::pdo()->prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
@@ -404,7 +404,7 @@ final class Auth
         $stmt->execute([(int)$user['id']]);
         $hash = (string)$stmt->fetchColumn();
         if (!password_verify($current, $hash)) {
-            throw new ApiException('Nuvarande lösenord är fel.', 422);
+            throw new ApiException(t('Nuvarande lösenord är fel.'), 422);
         }
         self::validatePassword($new);
         Database::pdo()->prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')

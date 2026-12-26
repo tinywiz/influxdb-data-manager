@@ -105,6 +105,38 @@ function row_sel(array $row): array
     return ['time' => $row['time'], 'measurement' => $row['measurement'], 'tags' => $row['tags'], 'field' => $row['field']];
 }
 
+/** Assert that no translated dictionary phrase is left untranslated in an English HTML page. */
+function assert_english_page(string $html): void
+{
+    $dom = new DOMDocument('1.0', 'UTF-8');
+    $prevErrors = libxml_use_internal_errors(true);
+    $dom->loadHTML($html);
+    libxml_clear_errors();
+    libxml_use_internal_errors($prevErrors);
+    $xp = new DOMXPath($dom);
+    $catalog = json_decode((string)file_get_contents(__DIR__ . '/../src/locales/en.json'), true);
+    $missing = [];
+    foreach ($xp->query('//text()') ?: [] as $node) {
+        $parent = $node->parentNode;
+        if ($parent && in_array(strtolower($parent->nodeName), ['script', 'style', 'code', 'pre', 'textarea'], true)) {
+            continue;
+        }
+        $norm = preg_replace('/\s+/u', ' ', trim((string)$node->nodeValue));
+        if ($norm !== '' && isset($catalog[$norm]) && $catalog[$norm] !== $norm) {
+            $missing[$norm] = true;
+        }
+    }
+    foreach (['placeholder', 'aria-label', 'title', 'alt'] as $attr) {
+        foreach ($xp->query('//*[@' . $attr . ']') ?: [] as $element) {
+            $norm = preg_replace('/\s+/u', ' ', trim($element->getAttribute($attr)));
+            if ($norm !== '' && isset($catalog[$norm]) && $catalog[$norm] !== $norm) {
+                $missing[$norm] = true;
+            }
+        }
+    }
+    t_same([], array_keys($missing), 'Untranslated text on English page: ' . json_encode(array_keys($missing)));
+}
+
 function free_port(): int
 {
     $sock = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
@@ -209,7 +241,7 @@ TestRunner::test('Fresh install shows setup; setup is CSRF-protected and logs in
     t_same(false, $s['authenticated']);
     t_same(true, $s['setup_required']);
     t_same($app->csrf, $s['csrf']);
-    t_same('1.1.0', $s['version']);
+    t_same('1.2.0', $s['version']);
 
     jassert($app->postJson('setup', ['username' => 'admin', 'password' => $S->password], false), 403);
     t_same(0, (int)(new PDO('sqlite:' . $S->tmp . '/appdata/app.sqlite'))->query('SELECT COUNT(*) FROM users')->fetchColumn());
@@ -281,6 +313,68 @@ TestRunner::test('Connection is saved encrypted, listed without token, tested an
     t_same(502, $bad['status']);
     t_contains('401', $bad['json']['error']);
     t_not_contains('wrong-token', $bad['body']);
+});
+
+TestRunner::test('English localization: switch, translated UI/API and persisted user preference', function () use ($app, $S): void {
+    $auto = new HttpClient($S->appBase, $S->tmp . '/auto-language.cookies');
+    $autoPage = $auto->request('GET', '/index.php', null, ['Accept-Language: en-US,en;q=0.9']);
+    t_contains('<html lang="en">', $autoPage['body']);
+    t_contains('Log in', $autoPage['body']);
+
+    $en = new HttpClient($S->appBase, $S->tmp . '/english.cookies');
+    $page = $en->get('/index.php?lang=en');
+    t_same(200, $page['status']);
+    t_contains('<html lang="en">', $page['body']);
+    t_contains('Content-Language: en', $page['headers']);
+    t_contains('Log in', $page['body']);
+    t_not_contains('Logga in', $page['body']);
+    assert_english_page($page['body']);
+    t_true(preg_match('/<meta name="csrf-token" content="([^"]+)"/', $page['body'], $m) === 1);
+    $en->csrf = html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    jassert($en->getJson('session'));
+    $login = jassert($en->postJson('login', ['username' => 'admin', 'password' => $S->password]));
+    $en->csrf = $login['csrf'];
+
+    $html = $en->get('/index.php')['body'];
+    t_contains('<html lang="en">', $html);
+    foreach (['Explore', 'Import', 'Migration', 'Connections', 'Users', 'Activity', 'Account', 'Filter data', 'Load data'] as $word) {
+        t_contains($word, $html);
+    }
+    foreach (['Utforska', 'Anslutningar', 'Användare', 'Aktivitet', 'Konto', 'Filtrera data', 'Hämta data'] as $swedish) {
+        t_not_contains($swedish, $html);
+    }
+    assert_english_page($html);
+    t_contains('lang=sv', $html);
+    $loc = jassert($en->getJson('locale'));
+    t_same('en', $loc['locale']);
+    t_same('Explore', $loc['strings']['Utforska']);
+    t_same('Create administrator account', $loc['strings']['Skapa administratörskonto'] ?? null);
+
+    $bad = $en->postJson('connections.save', ['name' => 'Bad connection', 'url' => 'not-a-url', 'org' => 'test-org', 'token' => 'x']);
+    t_same(422, $bad['status']);
+    t_contains('Enter a valid InfluxDB URL', (string)($bad['json']['error'] ?? ''));
+
+    $data = jassert($en->getJson('data', [
+        'bucket' => 'metrics', 'measurement' => 'temperature', 'start' => '2026-01-15T09:00:00Z',
+        'stop' => '2026-01-15T13:00:00Z', 'org' => 'test-org', 'limit' => 500,
+    ]));
+    t_true(count($data['rows']) > 0);
+    $first = $data['rows'][0];
+    $preview = jassert($en->postJson('preview', [
+        'connection_id' => $S->connId, 'bucket' => 'metrics', 'org' => 'test-org', 'kind' => 'delete',
+        'selection' => [['time' => $first['time'], 'measurement' => $first['measurement'], 'tags' => $first['tags'], 'field' => $first['field']]],
+        'params' => [],
+    ]));
+    t_true(str_starts_with((string)$preview['title'], 'Delete '));
+    t_contains('Deletion removes the whole InfluxDB point', implode(' ', $preview['warnings'] ?? []));
+    t_same(422, $en->getJson('measurements', ['bucket' => 'metrics', 'lookback' => 'bad', 'org' => 'test-org'])['status']);
+    t_contains('Invalid lookback period', (string)($en->getJson('measurements', ['bucket' => 'metrics', 'lookback' => 'bad', 'org' => 'test-org'])['json']['error'] ?? ''));
+
+    // Changing language while signed in is stored for that user.
+    $en->get('/index.php?lang=en');
+    t_same('en', jassert($app->getJson('locale'))['locale']);
+    $app->get('/index.php?lang=sv');
+    t_same('sv', jassert($app->getJson('locale'))['locale']);
 });
 
 TestRunner::test('Organizations, buckets, measurements, fields and tags are browsable', function () use ($app, $S): void {

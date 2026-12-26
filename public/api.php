@@ -8,6 +8,8 @@ header('Cache-Control: no-store');
 
 Legacy::importIfNeeded();
 Auth::boot();
+I18n::boot();
+header('Content-Language: ' . I18n::current());
 
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $action = (string)($_GET['action'] ?? '');
@@ -22,7 +24,7 @@ function api_method(string $expected): void
 {
     global $method;
     if ($method !== $expected) {
-        throw new ApiException('Metoden ' . $method . ' stöds inte för den här åtgärden.', 405);
+        throw new ApiException(t('Metoden ') . $method . t(' stöds inte för den här åtgärden.'), 405);
     }
 }
 
@@ -60,7 +62,7 @@ function api_data_filters(array $connection): array
     $tags = parse_tag_filters($_GET['tags'] ?? null);
     $value = (string)($_GET['value'] ?? '');
     if (strlen($value) > 500 || preg_match('/[\x00-\x1F\x7F]/', $value)) {
-        throw new InvalidArgumentException('Ogiltigt värdefilter.');
+        throw new InvalidArgumentException(t('Ogiltigt värdefilter.'));
     }
     $now = time();
     $startRaw = trim((string)($_GET['start'] ?? iso_utc($now - 86400)));
@@ -84,8 +86,8 @@ try {
         Auth::verifyCsrf($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
     }
     $setupRequired = Auth::setupRequired();
-    if ($setupRequired && !in_array($action, ['session', 'setup'], true)) {
-        throw new ApiException('Applikationen är inte konfigurerad ännu. Skapa ett administratörskonto först.', 403);
+    if ($setupRequired && !in_array($action, ['session', 'setup', 'locale'], true)) {
+        throw new ApiException(t('Applikationen är inte konfigurerad ännu. Skapa ett administratörskonto först.'), 403);
     }
 
     switch ($action) {
@@ -97,6 +99,7 @@ try {
                 'setup_required' => $setupRequired,
                 'csrf' => Auth::csrfToken(),
                 'version' => APP_VERSION,
+                'locale' => I18n::current(),
             ];
             if ($user !== null) {
                 $payload['user'] = Auth::publicUser($user);
@@ -105,16 +108,23 @@ try {
             }
             json_out($payload);
 
+        case 'locale':
+            api_method('GET');
+            json_out([
+                'locale' => I18n::current(),
+                'strings' => I18n::forClient(),
+            ]);
+
         case 'setup':
             api_method('POST');
             if (!Auth::setupRequired()) {
-                throw new ApiException('Applikationen är redan konfigurerad. Logga in istället.', 409);
+                throw new ApiException(t('Applikationen är redan konfigurerad. Logga in istället.'), 409);
             }
             $b = body_json();
             $username = trim((string)($b['username'] ?? ''));
             $password = (string)($b['password'] ?? '');
             if (strlen($password) < 10) {
-                throw new InvalidArgumentException('Lösenordet måste vara minst 10 tecken.');
+                throw new InvalidArgumentException(t('Lösenordet måste vara minst 10 tecken.'));
             }
             Auth::createUser($username, $password, 'admin');
             Auth::login($username, $password);
@@ -138,7 +148,7 @@ try {
             Auth::requireUser();
             $b = body_json();
             Auth::changeOwnPassword((string)($b['current_password'] ?? ''), (string)($b['new_password'] ?? ''));
-            json_out(['ok' => true, 'csrf' => Auth::csrfToken(), 'message' => 'Lösenordet har ändrats.']);
+            json_out(['ok' => true, 'csrf' => Auth::csrfToken(), 'message' => t('Lösenordet har ändrats.')]);
 
         case 'connections':
             api_method('GET');
@@ -199,7 +209,7 @@ try {
                 $orgs = [];
             }
             if ($orgs === []) {
-                $orgs[] = ['id' => '', 'name' => $defaultOrg, 'description' => 'Konfigurerad organisation'];
+                $orgs[] = ['id' => '', 'name' => $defaultOrg, 'description' => t('Konfigurerad organisation')];
             }
             json_out(['orgs' => $orgs, 'default' => $defaultOrg]);
 
@@ -262,7 +272,7 @@ try {
             $filters = api_data_filters($connection);
             $format = strtolower((string)($_GET['format'] ?? 'csv'));
             if (!in_array($format, ['csv', 'json'], true)) {
-                throw new InvalidArgumentException('Exportformatet måste vara csv eller json.');
+                throw new InvalidArgumentException(t('Exportformatet måste vara csv eller json.'));
             }
             $maxRows = max(1000, min(500000, (int)(getenv('EXPORT_MAX_ROWS') ?: 100000)));
             $temp = $query->exportToTemp($filters, $maxRows);
@@ -278,7 +288,7 @@ try {
             if ($format === 'csv') {
                 $out = fopen('php://output', 'w');
                 if ($out === false) {
-                    throw new RuntimeException('Kunde inte öppna utdataströmmen.');
+                    throw new RuntimeException(t('Kunde inte öppna utdataströmmen.'));
                 }
                 fwrite($out, "\xEF\xBB\xBF");
                 fputcsv($out, ['time', 'measurement', 'field', 'value', 'type', 'tags'], ',', '"', '');
@@ -329,7 +339,7 @@ try {
             $user = Auth::requireUser();
             $id = (string)($b['id'] ?? '');
             if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
-                throw new InvalidArgumentException('Ogiltig förhandsgranskning.');
+                throw new InvalidArgumentException(t('Ogiltig förhandsgranskning.'));
             }
             json_out(OperationService::apply($id, (int)$user['id']));
 
@@ -410,7 +420,7 @@ try {
             $id = (int)($b['id'] ?? 0);
             $target = Auth::findUser($id);
             if ($target === null) {
-                throw new ApiException('Användaren hittades inte.', 404);
+                throw new ApiException(t('Användaren hittades inte.'), 404);
             }
             Audit::log('user.delete', ['id' => $id, 'username' => (string)$target['username'], 'role' => (string)$target['role']]);
             Auth::deleteUser($id);
@@ -449,7 +459,7 @@ try {
             $result = BackupService::restore($backup, $passphrase);
             json_out([
                 'ok' => true,
-                'message' => 'Inställningarna återställdes. Logga in igen med ett konto från backupen.',
+                'message' => t('Inställningarna återställdes. Logga in igen med ett konto från backupen.'),
                 'restored' => $result,
             ]);
 
@@ -470,7 +480,7 @@ try {
             exit;
     }
 
-    throw new ApiException('Okänd åtgärd.', 404);
+    throw new ApiException(t('Okänd åtgärd.'), 404);
 } catch (ApiException $e) {
     api_fail($e->getMessage(), $e->status);
 } catch (InfluxException $e) {
@@ -479,5 +489,5 @@ try {
     api_fail($e->getMessage(), 422);
 } catch (Throwable $e) {
     app_log('API-fel: ' . $e::class . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
-    api_fail('Ett oväntat serverfel inträffade. Se serverloggen för mer information.', 500);
+    api_fail(t('Ett oväntat serverfel inträffade. Se serverloggen för mer information.'), 500);
 }

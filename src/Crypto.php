@@ -15,7 +15,7 @@ final class Crypto
             return self::$key;
         }
         if (!function_exists('sodium_crypto_secretbox')) {
-            throw new RuntimeException('PHP-tillägget sodium saknas. Det krävs för kryptering av API-token.');
+            throw new RuntimeException(t('PHP-tillägget sodium saknas. Det krävs för kryptering av API-token.'));
         }
         $env = getenv('APP_KEY');
         if (is_string($env) && trim($env) !== '') {
@@ -26,7 +26,7 @@ final class Crypto
             $generated = bin2hex(random_bytes(32));
             $fh = @fopen($file, 'x');
             if ($fh === false) {
-                throw new RuntimeException('Kunde inte skapa krypteringsnyckel i datakatalogen. Kontrollera filrättigheter eller sätt APP_KEY.');
+                throw new RuntimeException(t('Kunde inte skapa krypteringsnyckel i datakatalogen. Kontrollera filrättigheter eller sätt APP_KEY.'));
             }
             fwrite($fh, $generated . "\n");
             fclose($fh);
@@ -34,7 +34,7 @@ final class Crypto
         }
         $hex = trim((string)file_get_contents($file));
         if (!preg_match('/^[a-f0-9]{64}$/', $hex)) {
-            throw new RuntimeException('Krypteringsnyckelfilen är skadad. Återställ APP_KEY eller app.key från backup.');
+            throw new RuntimeException(t('Krypteringsnyckelfilen är skadad. Återställ APP_KEY eller app.key från backup.'));
         }
         return self::$key = hex2bin($hex);
     }
@@ -50,13 +50,13 @@ final class Crypto
     {
         $raw = base64_decode($encoded, true);
         if ($raw === false || strlen($raw) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
-            throw new RuntimeException('Krypterade uppgifter har ett ogiltigt format.');
+            throw new RuntimeException(t('Krypterade uppgifter har ett ogiltigt format.'));
         }
         $nonce = substr($raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $cipher = substr($raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $plain = sodium_crypto_secretbox_open($cipher, $nonce, self::key());
         if ($plain === false) {
-            throw new RuntimeException('Kunde inte dekryptera API-token. Kontrollera att APP_KEY är samma som när anslutningen sparades.');
+            throw new RuntimeException(t('Kunde inte dekryptera API-token. Kontrollera att APP_KEY är samma som när anslutningen sparades.'));
         }
         return $plain;
     }
@@ -70,7 +70,7 @@ final class Crypto
     public static function encryptWithPassword(string $plaintext, string $password): array
     {
         if (strlen($password) < 10) {
-            throw new InvalidArgumentException('Lösenfras till backupen måste vara minst 10 tecken.');
+            throw new InvalidArgumentException(t('Lösenfras till backupen måste vara minst 10 tecken.'));
         }
         $salt = random_bytes(SODIUM_CRYPTO_PWHASH_SALTBYTES);
         $ops = SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE;
@@ -99,18 +99,18 @@ final class Crypto
     public static function decryptWithPassword(array $envelope, string $password): string
     {
         if (($envelope['kdf'] ?? '') !== 'argon2id13') {
-            throw new InvalidArgumentException('Backupen använder en okänd krypteringsmetod.');
+            throw new InvalidArgumentException(t('Backupen använder en okänd krypteringsmetod.'));
         }
         $salt = base64_decode((string)($envelope['salt'] ?? ''), true);
         $nonce = base64_decode((string)($envelope['nonce'] ?? ''), true);
         $cipher = base64_decode((string)($envelope['ciphertext'] ?? ''), true);
         if ($salt === false || $nonce === false || $cipher === false) {
-            throw new InvalidArgumentException('Backupen är skadad eller ofullständig.');
+            throw new InvalidArgumentException(t('Backupen är skadad eller ofullständig.'));
         }
         $ops = (int)($envelope['opslimit'] ?? 0);
         $mem = (int)($envelope['memlimit'] ?? 0);
         if ($ops < 1 || $ops > 10 || $mem < 8 * 1024 * 1024 || $mem > 256 * 1024 * 1024) {
-            throw new InvalidArgumentException('Backupens KDF-parametrar är ogiltiga.');
+            throw new InvalidArgumentException(t('Backupens KDF-parametrar är ogiltiga.'));
         }
         $key = sodium_crypto_pwhash(
             SODIUM_CRYPTO_SECRETBOX_KEYBYTES,
@@ -123,7 +123,7 @@ final class Crypto
         $plain = sodium_crypto_secretbox_open($cipher, $nonce, $key);
         sodium_memzero($key);
         if ($plain === false) {
-            throw new InvalidArgumentException('Fel lösenfras eller skadad backup.');
+            throw new InvalidArgumentException(t('Fel lösenfras eller skadad backup.'));
         }
         return $plain;
     }

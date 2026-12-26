@@ -18,7 +18,7 @@ final class QueryService
         $values = [];
         $handle = fopen('php://temp', 'r+');
         if ($handle === false) {
-            throw new RuntimeException('Kunde inte skapa temporär ström.');
+            throw new RuntimeException(t('Kunde inte skapa temporär ström.'));
         }
         fwrite($handle, $csv);
         rewind($handle);
@@ -116,8 +116,8 @@ final class QueryService
             $rawCap = max(10000, (int)(getenv('MAX_RAW_QUERY_ROWS') ?: 100000));
             if ($fields > 0 && $fields * max(1, $limit) > $rawCap) {
                 throw new ApiException(
-                    'Measurementen har ' . $fields . ' fields och en förfrågan utan field-filter kan returnera för många rader. '
-                    . 'Välj ett field eller sänk Max rader (rå gräns ' . $rawCap . ' rader).', 422
+                    t('Measurementen har ') . $fields . t(' fields och en förfrågan utan field-filter kan returnera för många rader. ')
+                    . t('Välj ett field eller sänk Max rader (rå gräns ') . $rawCap . t(' rader).'), 422
                 );
             }
         }
@@ -162,8 +162,8 @@ final class QueryService
             $rawCap = max(100000, (int)(getenv('MAX_RAW_EXPORT_ROWS') ?: 2000000));
             if ($fields > 0 && $fields * max(1, $maxRows) > $rawCap) {
                 throw new ApiException(
-                    'Measurementen har ' . $fields . ' fields – välj ett field eller begränsa tidsintervallet innan exporten '
-                    . '(rå gräns ' . $rawCap . ' rader).', 422
+                    t('Measurementen har ') . $fields . t(' fields – välj ett field eller begränsa tidsintervallet innan exporten ')
+                    . t('(rå gräns ') . $rawCap . t(' rader).'), 422
                 );
             }
         }
@@ -203,20 +203,20 @@ final class QueryService
         $normalized = [];
         foreach ($selectors as $selector) {
             if (!is_array($selector)) {
-                throw new InvalidArgumentException('Ogiltigt urval av datapunkter.');
+                throw new InvalidArgumentException(t('Ogiltigt urval av datapunkter.'));
             }
             $time = validate_rfc3339((string)($selector['time'] ?? ''), 'Tid');
             $measurement = validate_measurement((string)($selector['measurement'] ?? ''));
             $tags = $selector['tags'] ?? [];
             if (!is_array($tags)) {
-                throw new InvalidArgumentException('Ogiltiga taggar i urvalet.');
+                throw new InvalidArgumentException(t('Ogiltiga taggar i urvalet.'));
             }
             $cleanTags = [];
             foreach ($tags as $k => $v) {
                 $k = validate_tag_key((string)$k);
                 $v = (string)$v;
                 if (strlen($v) > 500 || preg_match('/[\x00-\x1F\x7F]/', $v)) {
-                    throw new InvalidArgumentException('Ogiltigt taggvärde i urvalet.');
+                    throw new InvalidArgumentException(t('Ogiltigt taggvärde i urvalet.'));
                 }
                 if ($v !== '') {
                     $cleanTags[$k] = $v;
@@ -236,7 +236,7 @@ final class QueryService
             return [];
         }
         if (count($requested) > 2000) {
-            throw new ApiException('För många datapunkter i en åtgärd (max 2000). Dela upp i mindre urval.', 422);
+            throw new ApiException(t('För många datapunkter i en åtgärd (max 2000). Dela upp i mindre urval.'), 422);
         }
 
         $found = [];
@@ -266,7 +266,7 @@ final class QueryService
                 $csv = $this->client->queryCsv($flux, $org);
                 $records = FluxCsv::parseRecords($csv);
                 if (count($records) >= 100000) {
-                    throw new ApiException('Urvalet gav för många field-värden för att hantera säkert. Dela upp i mindre grupper.', 422);
+                    throw new ApiException(t('Urvalet gav för många field-värden för att hantera säkert. Dela upp i mindre grupper.'), 422);
                 }
                 foreach ($records as $record) {
                     $key = self::pointKey($record['time'], $record['measurement'], $record['tags']);
@@ -295,7 +295,7 @@ final class QueryService
                 }
             }
             if ($missing > 0) {
-                throw new ApiException("$missing av de valda datapunkterna kunde inte hittas längre. Uppdatera data och försök igen.", 409);
+                throw new ApiException(t('{missing} av de valda datapunkterna kunde inte hittas längre. Uppdatera data och försök igen.', ['missing' => $missing]), 409);
             }
         }
         return $found;

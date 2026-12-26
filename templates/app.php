@@ -1,7 +1,7 @@
 <?php
 /** @var array<string,mixed> $user @var string $csrf @var string $version @var bool $canEdit @var bool $isAdmin */
 ?><!doctype html>
-<html lang="sv">
+<html lang="<?= h(I18n::current()) ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -31,6 +31,7 @@
      <label class="visually-hidden" for="orgSelect">Organisation</label>
      <select id="orgSelect" class="form-select form-select-sm org-select" aria-label="Organisation"></select>
     </div>
+    <?= locale_switch_links() ?>
     <button id="themeToggle" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Växla ljust och mörkt tema">Växla tema</button>
     <span class="badge text-bg-secondary" id="userBadge"><?= h($user['username']) ?> · <?= h($user['role']) ?></span>
     <button id="logoutBtn" class="btn btn-sm btn-outline-danger" type="button">Logga ut</button>

@@ -34,7 +34,7 @@ final class FluxCsv
                     $expectHeader = true;
                 } elseif ($annotation === 'error') {
                     $msg = trim(implode(', ', array_map('strval', array_slice($row, 1))));
-                    throw new InfluxException('Flux-fel: ' . ($msg !== '' ? $msg : 'okänt fel'));
+                    throw new InfluxException(t('Flux-fel: ') . ($msg !== '' ? $msg : t('okänt fel')));
                 }
                 continue;
             }
@@ -62,7 +62,7 @@ final class FluxCsv
     {
         $handle = fopen('php://temp', 'r+');
         if ($handle === false) {
-            throw new RuntimeException('Kunde inte skapa temporär ström för CSV.');
+            throw new RuntimeException(t('Kunde inte skapa temporär ström för CSV.'));
         }
         fwrite($handle, $csv);
         rewind($handle);
@@ -92,7 +92,7 @@ final class FluxCsv
     {
         $handle = fopen('php://temp', 'r+');
         if ($handle === false) {
-            throw new RuntimeException('Kunde inte skapa temporär ström för CSV.');
+            throw new RuntimeException(t('Kunde inte skapa temporär ström för CSV.'));
         }
         fwrite($handle, $csv);
         rewind($handle);

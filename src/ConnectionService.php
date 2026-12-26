@@ -7,20 +7,20 @@ final class ConnectionService
     {
         $url = trim($url);
         if ($url === '' || strlen($url) > 500) {
-            throw new InvalidArgumentException('Ange en giltig InfluxDB-URL.');
+            throw new InvalidArgumentException(t('Ange en giltig InfluxDB-URL.'));
         }
         if (!filter_var($url, FILTER_VALIDATE_URL)) {
-            throw new InvalidArgumentException('Ange en giltig InfluxDB-URL, till exempel http://influxdb:8086.');
+            throw new InvalidArgumentException(t('Ange en giltig InfluxDB-URL, till exempel http://influxdb:8086.'));
         }
         $parts = parse_url($url);
         if (!is_array($parts) || !in_array(strtolower((string)($parts['scheme'] ?? '')), ['http', 'https'], true) || empty($parts['host'])) {
-            throw new InvalidArgumentException('Endast http:// och https:// stöds för InfluxDB-URL:en.');
+            throw new InvalidArgumentException(t('Endast http:// och https:// stöds för InfluxDB-URL:en.'));
         }
         if (isset($parts['user']) || isset($parts['pass'])) {
-            throw new InvalidArgumentException('URL:en får inte innehålla användarnamn eller lösenord.');
+            throw new InvalidArgumentException(t('URL:en får inte innehålla användarnamn eller lösenord.'));
         }
         if (isset($parts['query']) || isset($parts['fragment'])) {
-            throw new InvalidArgumentException('InfluxDB-URL:en får inte innehålla query- eller fragmentdelar.');
+            throw new InvalidArgumentException(t('InfluxDB-URL:en får inte innehålla query- eller fragmentdelar.'));
         }
         return rtrim($url, '/');
     }
@@ -79,7 +79,7 @@ final class ConnectionService
         $stmt->execute([$id]);
         $row = $stmt->fetch();
         if (!$row) {
-            throw new ApiException('InfluxDB-anslutningen hittades inte.', 404);
+            throw new ApiException(t('InfluxDB-anslutningen hittades inte.'), 404);
         }
         return $row;
     }
@@ -95,7 +95,7 @@ final class ConnectionService
     {
         $c = self::activeForUser($userId);
         if ($c === null) {
-            throw new ApiException('Ingen InfluxDB-anslutning är konfigurerad. En administratör måste lägga till en anslutning först.', 422);
+            throw new ApiException(t('Ingen InfluxDB-anslutning är konfigurerad. En administratör måste lägga till en anslutning först.'), 422);
         }
         return $c;
     }
@@ -114,7 +114,7 @@ final class ConnectionService
         $id = isset($input['id']) && $input['id'] !== '' ? (int)$input['id'] : null;
         $name = trim((string)($input['name'] ?? ''));
         if ($name === '' || mb_strlen($name) > 100) {
-            throw new InvalidArgumentException('Anslutningsnamnet måste vara 1–100 tecken.');
+            throw new InvalidArgumentException(t('Anslutningsnamnet måste vara 1–100 tecken.'));
         }
         $url = self::validateUrl((string)($input['url'] ?? ''));
         $org = validate_org((string)($input['org'] ?? ''));
@@ -132,7 +132,7 @@ final class ConnectionService
             return $id;
         }
         if ($token === '') {
-            throw new InvalidArgumentException('API-token krävs när en ny anslutning skapas.');
+            throw new InvalidArgumentException(t('API-token krävs när en ny anslutning skapas.'));
         }
         $stmt = Database::pdo()->prepare(
             'INSERT INTO connections (name, url, org, token_enc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
@@ -168,7 +168,7 @@ final class ConnectionService
         $url = self::validateUrl($urlInput !== '' ? $urlInput : (string)($existing['url'] ?? ''));
         $org = validate_org($orgInput !== '' ? $orgInput : (string)($existing['org'] ?? ''));
         if ($token === '') {
-            throw new InvalidArgumentException('API-token krävs för att testa anslutningen.');
+            throw new InvalidArgumentException(t('API-token krävs för att testa anslutningen.'));
         }
         $client = new InfluxClient($url, $org, $token);
         $health = $client->health();
@@ -177,7 +177,7 @@ final class ConnectionService
         return [
             'ok' => true,
             'version' => $version,
-            'message' => 'Anslutningen fungerar' . ($version !== '' ? ' (InfluxDB ' . $version . ')' : '') . '.',
+            'message' => t('Anslutningen fungerar') . ($version !== '' ? t(' (InfluxDB ') . $version . ')' : '') . '.',
         ];
     }
 }

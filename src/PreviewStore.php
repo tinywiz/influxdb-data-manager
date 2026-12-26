@@ -17,7 +17,7 @@ final class PreviewStore
         $id = bin2hex(random_bytes(16));
         $payload = json_encode($plan, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         if (strlen($payload) > 24_000_000) {
-            throw new ApiException('Förhandsgranskningen är för stor. Dela upp åtgärden i mindre delar.', 422);
+            throw new ApiException(t('Förhandsgranskningen är för stor. Dela upp åtgärden i mindre delar.'), 422);
         }
         Database::pdo()->prepare('DELETE FROM previews WHERE expires_at < ?')->execute([$now]);
         Database::pdo()->prepare(
@@ -65,23 +65,23 @@ final class PreviewStore
             $row = $stmt->fetch();
             if (!$row) {
                 $pdo->rollBack();
-                throw new ApiException('Förhandsgranskningen hittades inte eller har redan använts. Skapa en ny förhandsgranskning.', 404);
+                throw new ApiException(t('Förhandsgranskningen hittades inte eller har redan använts. Skapa en ny förhandsgranskning.'), 404);
             }
             if ((int)$row['expires_at'] < time()) {
                 $pdo->prepare('DELETE FROM previews WHERE id = ?')->execute([$id]);
                 $pdo->commit();
-                throw new ApiException('Förhandsgranskningen har gått ut. Skapa en ny förhandsgranskning.', 410);
+                throw new ApiException(t('Förhandsgranskningen har gått ut. Skapa en ny förhandsgranskning.'), 410);
             }
             $del = $pdo->prepare('DELETE FROM previews WHERE id = ? AND user_id = ?');
             $del->execute([$id, $userId]);
             if ($del->rowCount() !== 1) {
                 $pdo->rollBack();
-                throw new ApiException('Förhandsgranskningen är redan använd.', 409);
+                throw new ApiException(t('Förhandsgranskningen är redan använd.'), 409);
             }
             $pdo->commit();
             $plan = json_decode((string)$row['payload'], true);
             if (!is_array($plan)) {
-                throw new ApiException('Förhandsgranskningen är skadad. Skapa en ny.', 422);
+                throw new ApiException(t('Förhandsgranskningen är skadad. Skapa en ny.'), 422);
             }
             return $plan;
         } catch (Throwable $e) {

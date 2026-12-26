@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/tinywiz/influxdb-data-manager/issues</Support>
   <Project>https://github.com/tinywiz/influxdb-data-manager</Project>
-  <Overview><![CDATA[<p><b>InfluxDB Data Manager 1.1.0</b> – säker administration av InfluxDB 2.x från Unraid.</p>
+  <Overview><![CDATA[<p><b>InfluxDB Data Manager 1.2.0</b> – säker administration av InfluxDB 2.x från Unraid.</p>
 <p>Utforska organisationer, buckets, measurements, tags, fields och datapunkter. Filtrera på tid, taggar och värden, visa tidsserier med Chart.js, redigera och massredigera värden, flytta tidpunkter eller measurements, kopiera mellan buckets, importera CSV/JSON och exportera data.</p>
 <p>Alla ändringar kräver en serverberäknad förhandsgranskning. InfluxDB-punkter identifieras av measurement, taggar och tidpunkt – radering tar bort hela punkten (alla fields). Läs dokumentationen innan du arbetar mot produktionsdata.</p>
 <p>Första gången: öppna webbgränssnittet och skapa administratörskontot. Lägg därefter till din InfluxDB-URL, organisation och API-token under <b>Anslutningar</b>. Token lagras krypterat i SQLite på appdata-volymen och visas aldrig i klienten.</p>
@@ -26,20 +26,21 @@
   <DonateLink></DonateLink>
   <Requires></Requires>
   <Beta>false</Beta>
-  <Version>1.1.0</Version>
+  <Version>1.2.0</Version>
   <Date>2026-12-26</Date>
   <Changes><![CDATA[
-1.1.0 – säker ombyggnad av measurement för field-typkonvertering
-- Ny administratörsvy "Migrering": kopierar en hel measurement till en staging-measurement i samma bucket, med alla fields, taggar och tidsstämplar.
-- Ett valt field kan konverteras till float, int, uint, bool eller string. Fönsterbaserad kopiering, fältantal och SHA-256-kontrollsumma valideras innan staging kan aktiveras.
-- Källan ändras inte förrän du aktiverar staging och därefter uttryckligen bekräftar borttagning av gamla measurementen. Misslyckade konverteringar stoppar jobbet och källan lämnas orörd.
-- Rebuild-jobb lagras i SQLite (schema v2). Automatisk migrering från schema v1.
+1.2.0 – engelsk och svensk lokalisering
+- Språkväxling SV/EN i navigering och inloggningssida; valet sparas per användare och i cookie.
+- Engelska och svenska gränssnittstexter, API-fel, validering och förhandsgranskningsvarningar.
+- APP_LANGUAGE och webbläsarens Accept-Language stöder automatisk start på engelska.
+- Nya översättningstester och lokaliseringsguide i README.
   ]]></Changes>
 
   <Config Name="Web UI Port" Target="80" Default="8092" Mode="tcp" Description="Webbgränssnittets port i Unraid (mappas till containerns port 80)." Type="Port" Display="always" Required="true" Mask="false">8092</Config>
   <Config Name="Persistent storage" Target="/var/www/html/storage" Default="/mnt/user/appdata/influxdb-data-manager" Mode="rw" Description="SQLite, krypteringsnyckel och appdata. Måste vara persistent." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/influxdb-data-manager</Config>
   <Config Name="APP_KEY" Target="APP_KEY" Default="" Mode="" Description="Krypterar API-tokens i databasen. Rekommenderat: openssl rand -hex 32. Lämna tom för att låta appen skapa storage/app.key (0600). Säkerhetskopiera nyckeln separat – utan den kan sparade tokens inte dekrypteras." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="APP_TIMEZONE" Target="APP_TIMEZONE" Default="Europe/Stockholm" Mode="" Description="Tidszon för visning och standardvärden." Type="Variable" Display="always" Required="true" Mask="false">Europe/Stockholm</Config>
+  <Config Name="APP_LANGUAGE" Target="APP_LANGUAGE" Default="" Mode="" Description="Valfritt standardspråk: sv eller en. Lämna tomt för att använda webbläsarens språk; svenska är reserv. En inloggad användares sparade val går före." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="TRUST_PROXY" Target="TRUST_PROXY" Default="false" Mode="" Description="Sätt true endast bakom en reverse proxy som själv sätter X-Forwarded-Proto. Behövs för säkra cookies bakom TLS-terminering." Type="Variable" Display="advanced" Required="true" Mask="false">false</Config>
   <Config Name="MAX_QUERY_RANGE_DAYS" Target="MAX_QUERY_RANGE_DAYS" Default="366" Mode="" Description="Max antal dagar per datafråga. Standard 366." Type="Variable" Display="advanced" Required="false" Mask="false">366</Config>
   <Config Name="EXPORT_MAX_ROWS" Target="EXPORT_MAX_ROWS" Default="100000" Mode="" Description="Max antal rader per export. Standard 100000." Type="Variable" Display="advanced" Required="false" Mask="false">100000</Config>

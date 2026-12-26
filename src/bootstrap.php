@@ -14,6 +14,7 @@ if (!@date_default_timezone_set($tz)) {
 }
 
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/I18n.php';
 
 spl_autoload_register(static function (string $class): void {
     $file = __DIR__ . '/' . $class . '.php';
@@ -32,11 +33,11 @@ function app_data_dir(): string
     $configured = getenv('APP_DATA_DIR');
     $candidate = (is_string($configured) && trim($configured) !== '') ? trim($configured) : APP_ROOT . '/storage';
     if (!is_dir($candidate) && !@mkdir($candidate, 0770, true) && !is_dir($candidate)) {
-        throw new RuntimeException('Kunde inte skapa datakatalogen. Kontrollera behörigheter för storage/ eller APP_DATA_DIR.');
+        throw new RuntimeException(t('Kunde inte skapa datakatalogen. Kontrollera behörigheter för storage/ eller APP_DATA_DIR.'));
     }
     $real = realpath($candidate);
     if ($real === false || !is_writable($real)) {
-        throw new RuntimeException('Datakatalogen är inte skrivbar. Kontrollera behörigheter för storage/ eller APP_DATA_DIR.');
+        throw new RuntimeException(t('Datakatalogen är inte skrivbar. Kontrollera behörigheter för storage/ eller APP_DATA_DIR.'));
     }
     @chmod($real, 0770);
     return $dir = $real;
@@ -81,21 +82,21 @@ function body_json(int $maxBytes = 8_000_000): array
 {
     $length = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
     if ($length > $maxBytes) {
-        throw new ApiException('Förfrågan är för stor.', 413);
+        throw new ApiException(t('Förfrågan är för stor.'), 413);
     }
     $raw = file_get_contents('php://input');
     if ($raw === false) {
-        throw new ApiException('Kunde inte läsa förfrågan.', 400);
+        throw new ApiException(t('Kunde inte läsa förfrågan.'), 400);
     }
     if (strlen($raw) > $maxBytes) {
-        throw new ApiException('Förfrågan är för stor.', 413);
+        throw new ApiException(t('Förfrågan är för stor.'), 413);
     }
     if (trim($raw) === '') {
         return [];
     }
     $decoded = json_decode($raw, true);
     if (!is_array($decoded)) {
-        throw new ApiException('Ogiltig JSON i förfrågan.', 400);
+        throw new ApiException(t('Ogiltig JSON i förfrågan.'), 400);
     }
     return $decoded;
 }
@@ -112,21 +113,21 @@ function parse_tag_filters(mixed $input, int $max = 10): array
         $decoded = $input;
     }
     if (!is_array($decoded)) {
-        throw new InvalidArgumentException('Tag-filter måste vara en lista av [nyckel, värde]-par.');
+        throw new InvalidArgumentException(t('Tag-filter måste vara en lista av [nyckel, värde]-par.'));
     }
     $out = [];
     foreach ($decoded as $pair) {
         if (!is_array($pair) || count($pair) !== 2 || !array_key_exists(0, $pair) || !array_key_exists(1, $pair)) {
-            throw new InvalidArgumentException('Tag-filter måste vara en lista av [nyckel, värde]-par.');
+            throw new InvalidArgumentException(t('Tag-filter måste vara en lista av [nyckel, värde]-par.'));
         }
         $key = validate_tag_key((string)$pair[0]);
         $value = (string)$pair[1];
         if (strlen($value) > 500 || preg_match('/[\x00-\x1F\x7F]/', $value)) {
-            throw new InvalidArgumentException('Ogiltigt taggvärde.');
+            throw new InvalidArgumentException(t('Ogiltigt taggvärde.'));
         }
         $out[$key] = $value;
         if (count($out) > $max) {
-            throw new InvalidArgumentException('För många tag-filter.');
+            throw new InvalidArgumentException(t('För många tag-filter.'));
         }
     }
     return $out;

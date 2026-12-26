@@ -24,7 +24,7 @@ final class Audit
             );
             $stmt->execute([$userId, $username ?? '', $action, audit_details($details), client_ip(), utc_now()]);
         } catch (Throwable $e) {
-            error_log('Kunde inte skriva audit-logg: ' . $e->getMessage());
+            error_log(t('Kunde inte skriva audit-logg: ') . $e->getMessage());
         }
     }
 

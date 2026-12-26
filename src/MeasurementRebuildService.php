@@ -29,44 +29,44 @@ final class MeasurementRebuildService
             ? (int)$input['connection_id']
             : (int)(ConnectionService::activeId($userId) ?? 0);
         if ($connectionId <= 0) {
-            throw new InvalidArgumentException('Ingen InfluxDB-anslutning är konfigurerad.');
+            throw new InvalidArgumentException(t('Ingen InfluxDB-anslutning är konfigurerad.'));
         }
         $connection = ConnectionService::get($connectionId);
         $client = new InfluxClient((string)$connection['url'], (string)$connection['org'], ConnectionService::tokenFor($connection));
         $org = trim((string)($input['org'] ?? ''));
         $org = $org === '' ? (string)$connection['org'] : validate_org($org);
         $bucket = validate_bucket((string)($input['bucket'] ?? ''));
-        $source = validate_measurement((string)($input['source_measurement'] ?? ''), 'Käll-measurement');
+        $source = validate_measurement((string)($input['source_measurement'] ?? ''), t('Käll-measurement'));
         $staging = validate_measurement((string)($input['staging_measurement'] ?? ''), 'Staging-measurement');
         if ($staging === $source) {
-            throw new InvalidArgumentException('Staging-measurementen måste ha ett annat namn än källan.');
+            throw new InvalidArgumentException(t('Staging-measurementen måste ha ett annat namn än källan.'));
         }
         $field = validate_field_key((string)($input['field'] ?? ''));
         $targetType = (string)($input['target_type'] ?? '');
         if (!in_array($targetType, ValueTransformer::TYPES, true)) {
-            throw new InvalidArgumentException('Välj en giltig måltyp (float, int, uint, bool eller string).');
+            throw new InvalidArgumentException(t('Välj en giltig måltyp (float, int, uint, bool eller string).'));
         }
         $window = (int)($input['window_seconds'] ?? self::WINDOW_DEFAULT);
         if (!in_array($window, self::WINDOW_ALLOWED, true)) {
-            throw new InvalidArgumentException('Ogiltigt tidsfönster.');
+            throw new InvalidArgumentException(t('Ogiltigt tidsfönster.'));
         }
 
         $sourceBounds = self::timeBounds($client, $bucket, $source, $org, null);
         if ($sourceBounds === null) {
-            throw new InvalidArgumentException('Käll-measurementen innehåller inga datapunkter.');
+            throw new InvalidArgumentException(t('Käll-measurementen innehåller inga datapunkter.'));
         }
         if (self::timeBounds($client, $bucket, $source, $org, $field) === null) {
-            throw new InvalidArgumentException('Fieldet "' . $field . '" finns inte i käll-measurementen.');
+            throw new InvalidArgumentException(t('Fieldet "') . $field . t('" finns inte i käll-measurementen.'));
         }
         if (self::timeBounds($client, $bucket, $staging, $org, null) !== null) {
-            throw new ApiException('Staging-measurementen "' . $staging . '" finns redan eller innehåller data. Välj ett annat namn.', 409);
+            throw new ApiException(t('Staging-measurementen "') . $staging . t('" finns redan eller innehåller data. Välj ett annat namn.'), 409);
         }
 
         [$oldest, $newest] = $sourceBounds;
         $rangeStart = $oldest;
         $rangeEnd = $newest + 1;
         if (!is_int($rangeEnd) || $rangeEnd <= $rangeStart) {
-            throw new InvalidArgumentException('Källans tidsintervall kunde inte beräknas.');
+            throw new InvalidArgumentException(t('Källans tidsintervall kunde inte beräknas.'));
         }
         $windowNs = $window * 1_000_000_000;
         $span = $rangeEnd - $rangeStart;
@@ -79,7 +79,7 @@ final class MeasurementRebuildService
         }
         if ($totalWindows > self::MAX_WINDOWS) {
             throw new InvalidArgumentException(
-                'Measurementen sträcker sig över för många tidsfönster (' . $totalWindows . '). Använd ett större tidsfönster eller dela upp arbetet.'
+                t('Measurementen sträcker sig över för många tidsfönster (') . $totalWindows . t('). Använd ett större tidsfönster eller dela upp arbetet.')
             );
         }
 
@@ -131,13 +131,13 @@ final class MeasurementRebuildService
     private static function requireOwned(string $id, int $userId): array
     {
         if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
-            throw new InvalidArgumentException('Ogiltigt rebuild-jobb-id.');
+            throw new InvalidArgumentException(t('Ogiltigt rebuild-jobb-id.'));
         }
         $stmt = Database::pdo()->prepare('SELECT * FROM rebuild_jobs WHERE id = ? AND user_id = ?');
         $stmt->execute([$id, $userId]);
         $row = $stmt->fetch();
         if (!$row) {
-            throw new ApiException('Rebuild-jobbet hittades inte.', 404);
+            throw new ApiException(t('Rebuild-jobbet hittades inte.'), 404);
         }
         return $row;
     }
@@ -200,7 +200,7 @@ final class MeasurementRebuildService
         if ($claim->rowCount() !== 1) {
             $row = self::requireOwned($id, $userId);
             if ($row['status'] === 'running') {
-                throw new ApiException('Rebuild-jobbet bearbetas redan av en annan förfrågan. Försök igen om en stund.', 409);
+                throw new ApiException(t('Rebuild-jobbet bearbetas redan av en annan förfrågan. Försök igen om en stund.'), 409);
             }
             return self::view($row);
         }
@@ -226,7 +226,7 @@ final class MeasurementRebuildService
     {
         $state = json_decode((string)$job['state'], true);
         if (!is_array($state)) {
-            throw new RuntimeException('Rebuild-jobbets interna tillstånd är skadat.');
+            throw new RuntimeException(t('Rebuild-jobbets interna tillstånd är skadat.'));
         }
         $connection = ConnectionService::get((int)$job['connection_id']);
         $client = new InfluxClient((string)$connection['url'], (string)$connection['org'], ConnectionService::tokenFor($connection));
@@ -249,7 +249,7 @@ final class MeasurementRebuildService
                 $state['actual_digest'] = self::DIGEST_ZERO;
                 return self::saveJob($job, $state);
             }
-            throw new RuntimeException('Rebuild-jobbet har ett ogiltigt fönsterläge.');
+            throw new RuntimeException(t('Rebuild-jobbet har ett ogiltigt fönsterläge.'));
         }
 
         $stop = $cursor + $windowNs;
@@ -267,11 +267,11 @@ final class MeasurementRebuildService
             $job['window_index'] = $index;
             if ($cursor >= $rangeEnd) {
                 if ((int)($state['expected_counts'][(string)$job['field']] ?? 0) < 1) {
-                    throw new RuntimeException('Fieldet "' . $job['field'] . '" hittades inte i källdatan.');
+                    throw new RuntimeException(t('Fieldet "') . $job['field'] . t('" hittades inte i källdatan.'));
                 }
                 $stagingBounds = self::timeBounds($client, $bucket, (string)$job['staging_measurement'], $org, null);
                 if ($stagingBounds === null || $stagingBounds[0] !== $rangeStart || $stagingBounds[1] !== $rangeEnd - 1) {
-                    throw new RuntimeException('Staging-measurementens tidsomfång stämmer inte med källan. Kontrollera att ingen annan skriver till staging-measurementen.');
+                    throw new RuntimeException(t('Staging-measurementens tidsomfång stämmer inte med källan. Kontrollera att ingen annan skriver till staging-measurementen.'));
                 }
                 $job['phase'] = 'validate';
                 $job['window_index'] = 0;
@@ -303,19 +303,19 @@ final class MeasurementRebuildService
                         $e = (int)($expected[$f] ?? 0);
                         $a = (int)($actual[$f] ?? 0);
                         if ($e !== $a) {
-                            $problems[] = $f . ': källa ' . $e . ', staging ' . $a;
+                            $problems[] = $f . t(': källa ') . $e . t(', staging ') . $a;
                         }
                     }
                 }
                 if (($state['expected_digest'] ?? '') !== ($state['actual_digest'] ?? '')) {
-                    $problems[] = 'kontrollsumman skiljer sig';
+                    $problems[] = t('kontrollsumman skiljer sig');
                 }
                 $finalStagingBounds = self::timeBounds($client, $bucket, (string)$job['staging_measurement'], $org, null);
                 if ($finalStagingBounds === null || $finalStagingBounds[0] !== $rangeStart || $finalStagingBounds[1] !== $rangeEnd - 1) {
-                    $problems[] = 'staging-measurementens tidsomfång har ändrats sedan kopieringen';
+                    $problems[] = t('staging-measurementens tidsomfång har ändrats sedan kopieringen');
                 }
                 if ($problems !== []) {
-                    throw new RuntimeException('Valideringen misslyckades: ' . implode('; ', array_slice($problems, 0, 20)));
+                    throw new RuntimeException(t('Valideringen misslyckades: ') . implode('; ', array_slice($problems, 0, 20)));
                 }
                 $job['status'] = 'verified';
                 $job['error'] = null;
@@ -329,7 +329,7 @@ final class MeasurementRebuildService
             return self::saveJob($job, $state);
         }
 
-        throw new RuntimeException('Okänd rebuild-fas.');
+        throw new RuntimeException(t('Okänd rebuild-fas.'));
     }
 
     private static function saveJob(array $job, array $state): array
@@ -380,7 +380,7 @@ final class MeasurementRebuildService
                             $rawValue = substr($rawValue, 0, 200) . '…';
                         }
                         throw new RuntimeException(
-                            'Kunde inte konvertera field "' . $field . '" vid ' . $record['time'] . ' (värde ' . $rawValue . '): ' . $e->getMessage()
+                            t('Kunde inte konvertera field "') . $field . t('" vid ') . $record['time'] . t(' (värde ') . $rawValue . '): ' . $e->getMessage()
                         );
                     }
                     $value = $converted['value'];
@@ -419,7 +419,7 @@ final class MeasurementRebuildService
                 $field = (string)$record['field'];
                 if ($field === (string)$job['field'] && (string)$record['type'] !== (string)$job['target_type']) {
                     throw new RuntimeException(
-                        'Staging-fieldet "' . $field . '" har typen ' . $record['type'] . ' istället för ' . $job['target_type'] . ' vid ' . $record['time'] . '.'
+                        t('Staging-fieldet "') . $field . t('" har typen ') . $record['type'] . t(' istället för ') . $job['target_type'] . t(' vid ') . $record['time'] . '.'
                     );
                 }
                 $state['actual_counts'][$field] = (int)($state['actual_counts'][$field] ?? 0) + 1;
@@ -469,7 +469,7 @@ final class MeasurementRebuildService
     {
         $current = hex2bin($hex);
         if ($current === false || strlen($current) !== strlen($binaryHash)) {
-            throw new RuntimeException('Ogiltig intern kontrollsumma.');
+            throw new RuntimeException(t('Ogiltig intern kontrollsumma.'));
         }
         return bin2hex($current ^ $binaryHash);
     }
@@ -546,7 +546,7 @@ final class MeasurementRebuildService
                 'staging' => (string)$job['staging_measurement'],
             ]);
         } elseif ((string)$job['status'] !== 'activated' && (string)$job['status'] !== 'done') {
-            throw new ApiException('Endast ett verifierat rebuild-jobb kan aktiveras.', 409);
+            throw new ApiException(t('Endast ett verifierat rebuild-jobb kan aktiveras.'), 409);
         }
         return self::view(self::requireOwned($id, $userId));
     }
@@ -557,11 +557,11 @@ final class MeasurementRebuildService
         $job = self::requireOwned($id, $userId);
         $status = (string)$job['status'];
         if (!in_array($status, ['running', 'failed', 'verified', 'cancelled'], true)) {
-            throw new ApiException('Staging-measurementen kan inte tas bort efter att den har aktiverats. Ta bort den gamla measurementen istället.', 409);
+            throw new ApiException(t('Staging-measurementen kan inte tas bort efter att den har aktiverats. Ta bort den gamla measurementen istället.'), 409);
         }
         $now = time();
         if ($job['locked_until'] !== null && (int)$job['locked_until'] >= $now && $status === 'running') {
-            throw new ApiException('Jobbet bearbetas just nu. Vänta tills steget är klart.', 409);
+            throw new ApiException(t('Jobbet bearbetas just nu. Vänta tills steget är klart.'), 409);
         }
         $connection = ConnectionService::get((int)$job['connection_id']);
         $client = new InfluxClient((string)$connection['url'], (string)$connection['org'], ConnectionService::tokenFor($connection));
@@ -588,10 +588,10 @@ final class MeasurementRebuildService
     {
         $job = self::requireOwned($id, $userId);
         if ((string)$job['status'] !== 'activated') {
-            throw new ApiException('Aktivera staging-measurementen innan käll-measurementen kan tas bort.', 409);
+            throw new ApiException(t('Aktivera staging-measurementen innan käll-measurementen kan tas bort.'), 409);
         }
         if ($confirmName !== (string)$job['source_measurement']) {
-            throw new ApiException('Bekräftelsen måste exakt matcha käll-measurementens namn.', 422);
+            throw new ApiException(t('Bekräftelsen måste exakt matcha käll-measurementens namn.'), 422);
         }
         $connection = ConnectionService::get((int)$job['connection_id']);
         $client = new InfluxClient((string)$connection['url'], (string)$connection['org'], ConnectionService::tokenFor($connection));
