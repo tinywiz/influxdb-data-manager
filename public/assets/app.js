@@ -36,6 +36,14 @@
     initialLoadStarted: false,
     users: [],
     auditLoaded: false,
+    rebuild: {
+      jobs: [],
+      job: null,
+      driving: false,
+      stopRequested: false,
+      formSource: null,
+      deleteJobId: null
+    },
   };
 
   const COLORS = ['#0d6efd', '#20c997', '#fd7e14', '#6f42c1', '#d63384', '#0dcaf0', '#ffc107', '#198754', '#dc3545', '#6c757d', '#3d8bfd', '#75b798', '#f59f00', '#a370f7', '#e685b5', '#3dd5f3'];
@@ -228,6 +236,7 @@
     try { history.replaceState(null, '', '#' + name); } catch (e) { /* ignore */ }
     if (name === 'users' && isAdmin) loadUsers().catch(showError);
     if (name === 'connections' && isAdmin) renderConnectionsTable();
+    if (name === 'migration' && isAdmin) enterMigrationSection();
     if (name === 'audit' && isAdmin) loadAudit().catch(showError);
     if (name === 'account') updateAccountInfo();
   }
@@ -350,7 +359,7 @@
     await loadMeasurements();
   }
 
-  async function loadMeasurements() {
+  async function loadMeasurements(preferredName) {
     const sel = $('measurementSelect');
     sel.innerHTML = '';
     $('fieldSelect').innerHTML = '<option value="">Alla fields</option>';
@@ -367,6 +376,9 @@
     const lookback = $('lookbackSelect').value || '-30d';
     const j = await api('measurements', { bucket: state.bucket, lookback: lookback, org: state.org });
     const names = Array.from(new Set(j.items || []));
+    // A verified staging measurement may contain only data outside the
+    // metadata lookback. Make it selectable anyway after activation.
+    if (preferredName && names.indexOf(preferredName) < 0) names.push(preferredName);
     sel.innerHTML = names.length
       ? names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('')
       : '<option value="">Inga measurements</option>';
@@ -378,7 +390,7 @@
       destroyChart();
       return;
     }
-    state.measurement = names[0];
+    state.measurement = (preferredName && names.indexOf(preferredName) >= 0) ? preferredName : names[0];
     sel.value = state.measurement;
     await loadFieldsAndTags();
     await loadData();
@@ -1402,6 +1414,355 @@
   }
 
   // ---------------------------------------------------------------------
+  // Guarded measurement rebuild (staging + validation + explicit cutover)
+  // ---------------------------------------------------------------------
+
+  const REBUILD_STATUS_LABELS = {
+    running: 'Körs', failed: 'Misslyckades', verified: 'Verifierad – redo att aktivera',
+    activated: 'Aktiverad – staging används', done: 'Klar', cancelled: 'Avbruten'
+  };
+  const REBUILD_STATUS_CLASSES = {
+    running: 'text-bg-primary', failed: 'text-bg-danger', verified: 'text-bg-success',
+    activated: 'text-bg-info', done: 'text-bg-secondary', cancelled: 'text-bg-secondary'
+  };
+
+  function rebuildStatusBadge(status) {
+    return '<span class="badge ' + (REBUILD_STATUS_CLASSES[status] || 'text-bg-secondary') + '">' +
+      esc(REBUILD_STATUS_LABELS[status] || status) + '</span>';
+  }
+
+  function rebuildDefaultStaging(source) {
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    const suffix = '__rebuild_' + stamp;
+    const base = String(source || 'measurement');
+    return base.slice(0, Math.max(1, 255 - suffix.length)) + suffix;
+  }
+
+  function rebuildSourceKey() {
+    return (state.activeConnectionId || '') + '|' + (state.org || '') + '|' + (state.bucket || '') + '|' + (state.measurement || '');
+  }
+
+  function refreshRebuildForm() {
+    if (!isAdmin || !$('rebuildSourceLabel')) return;
+    const hasSource = !!(state.bucket && state.measurement);
+    $('rebuildSourceLabel').textContent = hasSource ? state.bucket + ' / ' + state.measurement : 'Välj bucket och measurement i Utforska först.';
+    $('rebuildFieldList').innerHTML = state.fields.map(function (f) {
+      return '<option value="' + esc(f) + '"></option>';
+    }).join('');
+    const key = rebuildSourceKey();
+    if (state.rebuild.formSource !== key) {
+      state.rebuild.formSource = key;
+      const chosen = (state.fields.indexOf($('fieldSelect').value) >= 0) ? $('fieldSelect').value : (state.fields[0] || '');
+      $('rebuildField').value = chosen;
+      $('rebuildStaging').value = state.measurement ? rebuildDefaultStaging(state.measurement) : '';
+    }
+    $('rebuildStartBtn').disabled = !hasSource;
+  }
+
+  function renderRebuildJobs() {
+    if (!isAdmin || !$('rebuildJobsBody')) return;
+    const jobs = state.rebuild.jobs || [];
+    $('rebuildJobsBody').innerHTML = jobs.map(function (job) {
+      const active = state.rebuild.job && state.rebuild.job.id === job.id ? ' table-active' : '';
+      return '<tr class="' + active.trim() + '">' +
+        '<td class="text-nowrap small">' + esc(fmtTime(job.created_at)) + '</td>' +
+        '<td class="small">' + esc(job.source_measurement) + ' → ' + esc(job.staging_measurement) + '</td>' +
+        '<td class="small"><code>' + esc(job.field) + '</code> → ' + esc(job.target_type) + '</td>' +
+        '<td>' + rebuildStatusBadge(job.status) + '</td>' +
+        '<td class="text-end"><button class="btn btn-sm btn-outline-secondary" type="button" data-rebuild-action="view" data-rebuild-id="' + esc(job.id) + '">Visa</button></td></tr>';
+    }).join('') || '<tr><td colspan="5" class="text-body-secondary small">Inga rebuild-jobb ännu.</td></tr>';
+  }
+
+  function renderRebuildJob(job) {
+    if (!isAdmin || !$('rebuildJobDetail')) return;
+    if (!job) {
+      $('rebuildJobDetail').classList.add('d-none');
+      $('rebuildNoJob').classList.remove('d-none');
+      $('rebuildJobStatusBadge').classList.add('d-none');
+      return;
+    }
+    $('rebuildNoJob').classList.add('d-none');
+    $('rebuildJobDetail').classList.remove('d-none');
+    const badge = $('rebuildJobStatusBadge');
+    badge.className = 'badge ' + (REBUILD_STATUS_CLASSES[job.status] || 'text-bg-secondary');
+    badge.textContent = REBUILD_STATUS_LABELS[job.status] || job.status;
+
+    $('rebuildJobTitle').textContent = job.source_measurement + ' → ' + job.staging_measurement;
+    $('rebuildProgressBar').style.width = (job.progress || 0) + '%';
+    $('rebuildProgressBar').className = 'progress-bar' +
+      (job.status === 'failed' ? ' bg-danger' : job.status === 'running' ? ' progress-bar-striped progress-bar-animated' : ' bg-success');
+    let progressText = '';
+    if (job.status === 'running') {
+      progressText = (job.phase === 'copy' ? 'Kopierar' : 'Validerar') +
+        ' · fönster ' + Math.min(job.total_windows, job.window_index + 1) + ' av ' + job.total_windows +
+        ' · ' + job.source_rows + ' källrader · ' + job.converted_rows + ' konverterade';
+    } else if (job.status === 'verified' || job.status === 'activated' || job.status === 'done') {
+      progressText = 'Validering klar · ' + job.source_rows + ' källrader · ' + job.converted_rows + ' konverterade';
+    } else if (job.status === 'failed') {
+      progressText = 'Stannade i fasen ' + (job.phase === 'copy' ? 'Kopierar' : 'Validerar') + ' · ' + job.source_rows + ' källrader lästa';
+    } else {
+      progressText = 'Staging-measurementen är borttagen. Källan är oförändrad.';
+    }
+    $('rebuildProgressText').textContent = progressText;
+
+    $('rebuildJobMeta').innerHTML =
+      '<div class="d-flex flex-wrap gap-2 mb-2">' +
+      '<span class="badge text-bg-light">' + esc(job.bucket) + '</span>' +
+      '<span class="badge text-bg-light"><code>' + esc(job.field) + '</code> → ' + esc(job.target_type) + '</span>' +
+      '<span class="badge text-bg-light">fönster ' + esc(job.window_seconds) + ' s</span></div>' +
+      '<div class="text-body-secondary">Intervall: ' + esc(fmtTime(job.range_start)) + ' – ' + esc(fmtTime(job.range_end)) +
+      ' · ' + esc(job.total_windows) + ' tidsfönster</div>';
+
+    const err = $('rebuildJobError');
+    if (job.error) {
+      err.textContent = job.error;
+      err.classList.remove('d-none');
+    } else {
+      err.classList.add('d-none');
+      err.textContent = '';
+    }
+
+    if (job.field_counts && job.field_counts.length) {
+      const shown = job.field_counts.slice(0, 24);
+      $('rebuildJobCounts').innerHTML = '<div class="fw-semibold mb-1">Rader per field (källa / staging)</div>' +
+        '<div class="d-flex flex-wrap gap-1">' + shown.map(function (c) {
+          const cls = (c.expected === c.actual) ? 'text-bg-light' : 'text-bg-danger';
+          return '<span class="badge ' + cls + '"><code>' + esc(c.field) + '</code>: ' + esc(c.expected) + ' / ' + esc(c.actual) + '</span>';
+        }).join('') + (job.field_counts.length > shown.length ? ' <span class="text-body-secondary">+' + (job.field_counts.length - shown.length) + ' fields</span>' : '') + '</div>';
+    } else {
+      $('rebuildJobCounts').innerHTML = '';
+    }
+
+    const driving = state.rebuild.driving && state.rebuild.job && state.rebuild.job.id === job.id;
+    const show = function (id, visible) {
+      const el = $(id);
+      if (el) el.classList.toggle('d-none', !visible);
+    };
+    show('rebuildResumeBtn', job.status === 'running' && !driving);
+    show('rebuildStopBtn', job.status === 'running' && driving);
+    show('rebuildActivateBtn', job.status === 'verified');
+    show('rebuildDeleteStagingBtn', job.status === 'failed' || job.status === 'verified' ||
+      (job.status === 'running' && !driving));
+    show('rebuildDeleteSourceBtn', job.status === 'activated');
+    $('rebuildResumeBtn').disabled = false;
+    $('rebuildActivateBtn').disabled = false;
+    $('rebuildDeleteStagingBtn').disabled = false;
+    $('rebuildDeleteSourceBtn').disabled = false;
+
+    let hint = '';
+    if (job.status === 'running') {
+      hint = driving ? 'Jobbet kör ett tidsfönster i taget. Håll sidan öppen; om du lämnar sidan kan du fortsätta jobbet från listan.' :
+        'Jobbet är pausat mellan två steg. Klicka Fortsätt jobbet för att bearbeta nästa tidsfönster.';
+    } else if (job.status === 'verified') {
+      hint = 'Kontrollera gärna staging-measurementen i Utforska innan du aktiverar. Källan är oförändrad tills du tar bort den.';
+    } else if (job.status === 'activated') {
+      hint = 'Staging är verifierad och vald i Utforska. Kontrollera data och ta sedan bort den gamla measurementen med namnbekräftelse.';
+    } else if (job.status === 'failed') {
+      hint = 'Inget har aktiverats; källan är oförändrad. Ta bort staging-measurementen innan du eventuellt försöker igen.';
+    } else if (job.status === 'done') {
+      hint = 'Klart. Den gamla measurementen är borttagen och staging-measurementen används.';
+    } else if (job.status === 'cancelled') {
+      hint = 'Staging-measurementen är borttagen. Källan är oförändrad.';
+    }
+    $('rebuildJobHint').textContent = hint;
+  }
+
+  function setRebuildJob(job) {
+    state.rebuild.job = job;
+    renderRebuildJob(job);
+    renderRebuildJobs();
+  }
+
+  async function loadRebuildJobs() {
+    const res = await api('rebuild.jobs');
+    state.rebuild.jobs = res.jobs || [];
+    if (state.rebuild.job) {
+      const fresh = state.rebuild.jobs.find(function (j) { return j.id === state.rebuild.job.id; });
+      if (fresh) state.rebuild.job = fresh;
+    }
+    renderRebuildJobs();
+    if (state.rebuild.job) renderRebuildJob(state.rebuild.job);
+  }
+
+  async function enterMigrationSection() {
+    if (!isAdmin) return;
+    refreshRebuildForm();
+    try { await loadRebuildJobs(); } catch (e) { showError(e); }
+  }
+
+  async function driveRebuild(id) {
+    if (state.rebuild.driving) return;
+    if (!state.rebuild.job || state.rebuild.job.id !== id) return;
+    state.rebuild.driving = true;
+    state.rebuild.stopRequested = false;
+    renderRebuildJob(state.rebuild.job);
+    try {
+      while (state.rebuild.job && state.rebuild.job.id === id && state.rebuild.job.status === 'running') {
+        if (state.rebuild.stopRequested) {
+          try {
+            const cancelled = await api('rebuild.delete-staging', { id: id }, 'POST');
+            setRebuildJob(cancelled);
+            notify('Rebuild-jobbet stoppades och staging-measurementen togs bort. Källan är oförändrad.', 'warning');
+          } catch (e) { showError(e); }
+          break;
+        }
+        let job;
+        try {
+          job = await api('rebuild.step', { id: id }, 'POST');
+        } catch (e) {
+          showError(e);
+          try { job = await api('rebuild.status', { id: id }); } catch (e2) { /* ignore */ }
+          if (job) setRebuildJob(job);
+          break;
+        }
+        setRebuildJob(job);
+      }
+      const finalJob = state.rebuild.job;
+      if (finalJob && finalJob.id === id) {
+        if (finalJob.status === 'verified') {
+          notify('Staging-measurementen är verifierad. Granska den och aktivera när du är redo.', 'success', 9000);
+        } else if (finalJob.status === 'failed') {
+          notify('Rebuild-jobbet misslyckades: ' + (finalJob.error || 'okänt fel'), 'danger', 15000);
+        } else if (finalJob.status === 'cancelled') {
+          notify('Staging-measurementen togs bort.', 'info');
+        } else if (finalJob.status === 'activated' || finalJob.status === 'done') {
+          notify('Rebuild-jobbet är klart.', 'success');
+        }
+      }
+    } finally {
+      state.rebuild.driving = false;
+      if (state.rebuild.job) renderRebuildJob(state.rebuild.job);
+      loadRebuildJobs().catch(function () { /* non-fatal */ });
+    }
+  }
+
+  function bindRebuildUi() {
+    if (!isAdmin) return;
+    const openBtn = $('openMigrationBtn');
+    if (openBtn) openBtn.addEventListener('click', function () { showSection('migration'); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    $('rebuildRefreshJobsBtn').addEventListener('click', function () { loadRebuildJobs().catch(showError); });
+    $('rebuildStartBtn').addEventListener('click', async function () {
+      if (!state.bucket || !state.measurement) {
+        notify('Välj bucket och measurement i Utforska först.', 'warning');
+        return;
+      }
+      if (state.rebuild.driving) {
+        notify('Ett rebuild-jobb körs redan. Vänta tills det är klart.', 'warning');
+        return;
+      }
+      const field = $('rebuildField').value.trim();
+      const staging = $('rebuildStaging').value.trim();
+      const target = $('rebuildTargetType').value;
+      if (!field || !staging) {
+        notify('Ange både field och staging-measurement.', 'warning');
+        return;
+      }
+      if (staging === state.measurement) {
+        notify('Staging-measurementen måste ha ett annat namn än källan.', 'warning');
+        return;
+      }
+      if (!window.confirm('Starta en staging-ombyggnad av "' + state.measurement + '" till "' + staging + '"?\n\nAlla fields, taggar och tidsstämplar kopieras och fieldet "' + field + '" konverteras till ' + target + '. Källan ändras inte.')) return;
+      $('rebuildStartBtn').disabled = true;
+      try {
+        const job = await withBusy(function () {
+          return api('rebuild.start', {
+            connection_id: state.activeConnectionId, org: state.org, bucket: state.bucket,
+            source_measurement: state.measurement, staging_measurement: staging,
+            field: field, target_type: target, window_seconds: Number($('rebuildWindow').value)
+          }, 'POST');
+        }, 'Skapar rebuild-jobb…');
+        setRebuildJob(job);
+        await loadRebuildJobs();
+        driveRebuild(job.id).catch(showError);
+      } catch (e) {
+        showError(e);
+      } finally {
+        $('rebuildStartBtn').disabled = false;
+      }
+    });
+    $('rebuildJobsBody').addEventListener('click', function (ev) {
+      const btn = ev.target.closest('button[data-rebuild-action="view"]');
+      if (!btn) return;
+      if (state.rebuild.driving) {
+        notify('Ett rebuild-jobb körs redan. Vänta tills det är klart.', 'warning');
+        return;
+      }
+      const job = state.rebuild.jobs.find(function (j) { return j.id === btn.dataset.rebuildId; });
+      if (job) setRebuildJob(job);
+    });
+    $('rebuildResumeBtn').addEventListener('click', function () {
+      if (state.rebuild.job) driveRebuild(state.rebuild.job.id).catch(showError);
+    });
+    $('rebuildStopBtn').addEventListener('click', function () {
+      state.rebuild.stopRequested = true;
+      $('rebuildStopBtn').disabled = true;
+      notify('Stoppar efter att det pågående tidsfönstret är klart…', 'info');
+    });
+    $('rebuildActivateBtn').addEventListener('click', async function () {
+      const job = state.rebuild.job;
+      if (!job) return;
+      if (!window.confirm('Aktivera staging-measurementen "' + job.staging_measurement + '" i appen? Käll-measurementen finns kvar tills du tar bort den.')) return;
+      $('rebuildActivateBtn').disabled = true;
+      try {
+        const activated = await withBusy(function () { return api('rebuild.activate', { id: job.id }, 'POST'); }, 'Aktiverar staging…');
+        setRebuildJob(activated);
+        await loadMeasurements(activated.staging_measurement);
+        refreshRebuildForm();
+        await loadRebuildJobs();
+        notify('Staging-measurementen är aktiverad och vald i Utforska.', 'success');
+      } catch (e) { showError(e); }
+      finally { $('rebuildActivateBtn').disabled = false; }
+    });
+    $('rebuildDeleteStagingBtn').addEventListener('click', async function () {
+      const job = state.rebuild.job;
+      if (!job) return;
+      if (!window.confirm('Ta bort staging-measurementen "' + job.staging_measurement + '"? All data i staging raderas. Källan är oförändrad.')) return;
+      $('rebuildDeleteStagingBtn').disabled = true;
+      try {
+        await withBusy(function () { return api('rebuild.delete-staging', { id: job.id }, 'POST'); }, 'Tar bort staging…');
+        const fresh = await api('rebuild.status', { id: job.id });
+        setRebuildJob(fresh);
+        if (state.measurement === job.staging_measurement) await loadMeasurements();
+        await loadRebuildJobs();
+        notify('Staging-measurementen togs bort.', 'success');
+      } catch (e) { showError(e); }
+      finally { $('rebuildDeleteStagingBtn').disabled = false; }
+    });
+    $('rebuildDeleteSourceBtn').addEventListener('click', function () {
+      const job = state.rebuild.job;
+      if (!job) return;
+      state.rebuild.deleteJobId = job.id;
+      $('rebuildDeleteExpectedName').textContent = job.source_measurement;
+      $('rebuildDeleteInput').value = '';
+      $('rebuildDeleteConfirmBtn').disabled = true;
+      bootstrap.Modal.getOrCreateInstance($('rebuildDeleteModal')).show();
+      setTimeout(function () { $('rebuildDeleteInput').focus(); }, 300);
+    });
+    $('rebuildDeleteInput').addEventListener('input', function () {
+      const job = state.rebuild.job;
+      $('rebuildDeleteConfirmBtn').disabled = !job || $('rebuildDeleteInput').value !== job.source_measurement;
+    });
+    $('rebuildDeleteConfirmBtn').addEventListener('click', async function () {
+      const job = state.rebuild.job;
+      if (!job || $('rebuildDeleteInput').value !== job.source_measurement) return;
+      $('rebuildDeleteConfirmBtn').disabled = true;
+      try {
+        const done = await withBusy(function () {
+          return api('rebuild.delete-source', { id: job.id, confirm_name: job.source_measurement }, 'POST');
+        }, 'Tar bort den gamla measurementen…');
+        bootstrap.Modal.getOrCreateInstance($('rebuildDeleteModal')).hide();
+        setRebuildJob(done);
+        await loadRebuildJobs();
+        if (state.measurement === job.source_measurement) await loadMeasurements();
+        notify('Den gamla measurementen togs bort. Staging-measurementen är kvar och används.', 'success', 9000);
+      } catch (e) {
+        showError(e);
+        $('rebuildDeleteConfirmBtn').disabled = false;
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------
   // Account, logout, binding everything
   // ---------------------------------------------------------------------
 
@@ -1515,6 +1876,7 @@
     bindConnectionUi();
     bindUserUi();
     bindBackupUi();
+    bindRebuildUi();
     bindAccountAndSession();
     if ($('auditRefreshBtn')) $('auditRefreshBtn').addEventListener('click', function () { loadAudit().catch(showError); });
     initTable();

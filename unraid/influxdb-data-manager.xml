@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/tinywiz/influxdb-data-manager/issues</Support>
   <Project>https://github.com/tinywiz/influxdb-data-manager</Project>
-  <Overview><![CDATA[<p><b>InfluxDB Data Manager 1.0.0</b> – säker administration av InfluxDB 2.x från Unraid.</p>
+  <Overview><![CDATA[<p><b>InfluxDB Data Manager 1.1.0</b> – säker administration av InfluxDB 2.x från Unraid.</p>
 <p>Utforska organisationer, buckets, measurements, tags, fields och datapunkter. Filtrera på tid, taggar och värden, visa tidsserier med Chart.js, redigera och massredigera värden, flytta tidpunkter eller measurements, kopiera mellan buckets, importera CSV/JSON och exportera data.</p>
 <p>Alla ändringar kräver en serverberäknad förhandsgranskning. InfluxDB-punkter identifieras av measurement, taggar och tidpunkt – radering tar bort hela punkten (alla fields). Läs dokumentationen innan du arbetar mot produktionsdata.</p>
 <p>Första gången: öppna webbgränssnittet och skapa administratörskontot. Lägg därefter till din InfluxDB-URL, organisation och API-token under <b>Anslutningar</b>. Token lagras krypterat i SQLite på appdata-volymen och visas aldrig i klienten.</p>
@@ -26,16 +26,14 @@
   <DonateLink></DonateLink>
   <Requires></Requires>
   <Beta>false</Beta>
-  <Version>1.0.0</Version>
+  <Version>1.1.0</Version>
   <Date>2026-12-26</Date>
   <Changes><![CDATA[
-1.0.0 – första produktionsversionen
-- Inloggning, roller (viewer/editor/admin), hashade lösenord, DB-sessioner och CSRF-skydd.
-- Flera InfluxDB-anslutningar med krypterad tokenlagring (libsodium) och organisationsval.
-- Filtrering, DataTables, Chart.js-tidsserier, pagineringsgränser och tidsintervall.
-- Förhandsgranskning och säker tillämpning av massredigering, typkonvertering, tids- och measurementflytt, kopiering, radering och import.
-- CSV/JSON-import och export, krypterad konfigurationsbackup, SQLite-snapshot och återställning.
-- Audit-logg, aktivitetsvy, hälsoendpoint, multi-arch Docker-publicering och Unraid-template.
+1.1.0 – säker ombyggnad av measurement för field-typkonvertering
+- Ny administratörsvy "Migrering": kopierar en hel measurement till en staging-measurement i samma bucket, med alla fields, taggar och tidsstämplar.
+- Ett valt field kan konverteras till float, int, uint, bool eller string. Fönsterbaserad kopiering, fältantal och SHA-256-kontrollsumma valideras innan staging kan aktiveras.
+- Källan ändras inte förrän du aktiverar staging och därefter uttryckligen bekräftar borttagning av gamla measurementen. Misslyckade konverteringar stoppar jobbet och källan lämnas orörd.
+- Rebuild-jobb lagras i SQLite (schema v2). Automatisk migrering från schema v1.
   ]]></Changes>
 
   <Config Name="Web UI Port" Target="80" Default="8092" Mode="tcp" Description="Webbgränssnittets port i Unraid (mappas till containerns port 80)." Type="Port" Display="always" Required="true" Mask="false">8092</Config>

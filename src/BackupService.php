@@ -75,7 +75,8 @@ final class BackupService
         if (!is_array($payload) || ($payload['format'] ?? '') !== self::PAYLOAD_FORMAT) {
             throw new InvalidArgumentException('Backupens innehåll har ett okänt format.');
         }
-        if ((int)($payload['schema_version'] ?? 0) !== Database::SCHEMA_VERSION) {
+        $backupSchema = (int)($payload['schema_version'] ?? 0);
+        if (!in_array($backupSchema, [1, Database::SCHEMA_VERSION], true)) {
             throw new InvalidArgumentException('Backupen skapades av en annan schema-version och kan inte återställas av den här versionen.');
         }
         $users = $payload['users'] ?? null;
@@ -148,6 +149,7 @@ final class BackupService
         $pdo->beginTransaction();
         try {
             $pdo->exec('DELETE FROM previews');
+            $pdo->exec('DELETE FROM rebuild_jobs');
             $pdo->exec('DELETE FROM sessions');
             $pdo->exec('DELETE FROM user_settings');
             $pdo->exec('DELETE FROM connections');

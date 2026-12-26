@@ -33,12 +33,17 @@ function rfc3339_to_ns(string $value): int
     }
     $dt = new DateTimeImmutable(sprintf('%s-%s-%sT%s:%s:%s%s', $y, $mo, $d, $h, $mi, $s, $tz));
     $seconds = $dt->getTimestamp();
-    // Nanosecond timestamps are stored in a signed 64-bit integer. InfluxDB's
-    // own supported range is roughly 1677–2262; keep a conservative bound.
-    if ($seconds > 9_000_000_000 || $seconds < -9_000_000_000) {
+    // Nanosecond timestamps are stored in a signed 64-bit integer. This covers
+    // virtually the whole InfluxDB range (1677-09-21 … 2262-04-11), except for
+    // the final fractional second at the lower 64-bit boundary.
+    $limit = intdiv(PHP_INT_MAX, 1_000_000_000);
+    if ($seconds > $limit || $seconds < -$limit) {
         throw new InvalidArgumentException('Tiden ligger utanför det nanosekundintervall som stöds.');
     }
     $nanos = (int)str_pad($frac, 9, '0');
+    if ($seconds === $limit && $nanos > PHP_INT_MAX - $limit * 1_000_000_000) {
+        throw new InvalidArgumentException('Tiden ligger utanför det nanosekundintervall som stöds.');
+    }
     return $seconds * 1_000_000_000 + $nanos;
 }
 

@@ -369,4 +369,70 @@ TestRunner::test('Real write: CSV import and export query round trip', function 
     t_same(9.5, real_find_row($records, $t12, 'val', ['host' => 'im1'])['value']);
 });
 
+TestRunner::test('Real rebuild: staging measurement changes a field type and validates all fields', function () use ($query, $dataFilters, $baseInput, $userId, $t10, $t11, $t12, $client, $org, $bucket): void {
+    $lines = [
+        line_protocol_point('retype_src', ['host' => 'r1'], [
+            ['field' => 'reading', 'value' => '21.5', 'type' => 'string'],
+            ['field' => 'note', 'value' => 'one', 'type' => 'string'],
+        ], rfc3339_to_ns($t10)),
+        line_protocol_point('retype_src', ['host' => 'r1'], [
+            ['field' => 'reading', 'value' => '42.0', 'type' => 'string'],
+            ['field' => 'note', 'value' => 'two', 'type' => 'string'],
+        ], rfc3339_to_ns($t11)),
+        line_protocol_point('retype_src', ['host' => 'r1'], [
+            ['field' => 'reading', 'value' => '7.25', 'type' => 'string'],
+            ['field' => 'note', 'value' => 'three', 'type' => 'string'],
+        ], rfc3339_to_ns($t12)),
+    ];
+    $client->write($bucket, $lines, $org);
+    $job = MeasurementRebuildService::start(array_merge($baseInput, [
+        'source_measurement' => 'retype_src', 'staging_measurement' => 'retype_src_stg',
+        'field' => 'reading', 'target_type' => 'float', 'window_seconds' => 3600,
+    ]), $userId);
+    t_same('running', $job['status']);
+    t_same(3, $job['total_windows']);
+    $steps = 0;
+    while ($job['status'] === 'running' && $steps < 20) {
+        $job = MeasurementRebuildService::step($job['id'], $userId);
+        $steps++;
+    }
+    t_same('verified', $job['status'], 'real rebuild failed: ' . ($job['error'] ?? ''));
+    t_same(6, $job['source_rows']);
+    t_same(3, $job['converted_rows']);
+    $staging = $query->queryData(array_merge($dataFilters, ['measurement' => 'retype_src_stg']), 500);
+    t_same(6, count($staging['rows']));
+    $reading = real_find_row($staging['rows'], $t11, 'reading', ['host' => 'r1']);
+    t_same(42.0, $reading['value']);
+    t_same('float', $reading['type']);
+    t_same('two', real_find_row($staging['rows'], $t11, 'note', ['host' => 'r1'])['value']);
+    $source = $query->queryData(array_merge($dataFilters, ['measurement' => 'retype_src']), 500);
+    t_same(6, count($source['rows']));
+    t_same('string', real_find_row($source['rows'], $t11, 'reading', ['host' => 'r1'])['type']);
+
+    $job = MeasurementRebuildService::activate($job['id'], $userId);
+    t_same('activated', $job['status']);
+    $job = MeasurementRebuildService::deleteSource($job['id'], $userId, 'retype_src');
+    t_same('done', $job['status']);
+    t_same(0, count($query->queryData(array_merge($dataFilters, ['measurement' => 'retype_src']), 500)['rows']));
+    t_same(6, count($query->queryData(array_merge($dataFilters, ['measurement' => 'retype_src_stg']), 500)['rows']));
+
+    $client->write($bucket, [
+        line_protocol_point('retype_bad', ['host' => 'r2'], [
+            ['field' => 'reading', 'value' => 'oops', 'type' => 'string'],
+            ['field' => 'note', 'value' => 'keep', 'type' => 'string'],
+        ], rfc3339_to_ns($t12)),
+    ], $org);
+    $bad = MeasurementRebuildService::start(array_merge($baseInput, [
+        'source_measurement' => 'retype_bad', 'staging_measurement' => 'retype_bad_stg',
+        'field' => 'reading', 'target_type' => 'float', 'window_seconds' => 86400,
+    ]), $userId);
+    $bad = MeasurementRebuildService::step($bad['id'], $userId);
+    t_same('failed', $bad['status']);
+    t_contains('Kunde inte konvertera', (string)$bad['error']);
+    t_same(2, count($query->queryData(array_merge($dataFilters, ['measurement' => 'retype_bad']), 500)['rows']));
+    $bad = MeasurementRebuildService::deleteStaging($bad['id'], $userId);
+    t_same('cancelled', $bad['status']);
+    t_same(0, count($query->queryData(array_merge($dataFilters, ['measurement' => 'retype_bad_stg']), 500)['rows']));
+});
+
 TestRunner::summary();

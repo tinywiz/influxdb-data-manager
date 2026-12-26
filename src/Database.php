@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 final class Database
 {
-    public const SCHEMA_VERSION = 1;
+    public const SCHEMA_VERSION = 2;
     private static ?PDO $pdo = null;
     private static ?string $path = null;
 
@@ -40,15 +40,16 @@ final class Database
     private static function migrate(PDO $pdo): void
     {
         $version = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
-        if ($version >= self::SCHEMA_VERSION) {
-            return;
-        }
-        if ($version > 0) {
+        if ($version > self::SCHEMA_VERSION) {
             throw new RuntimeException('Databasen har en nyare schema-version än applikationen. Uppgradera applikationen först.');
+        }
+        if ($version === self::SCHEMA_VERSION) {
+            return;
         }
         $pdo->beginTransaction();
         try {
-            $pdo->exec(<<<'SQL'
+            if ($version < 1) {
+                $pdo->exec(<<<'SQL'
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -119,6 +120,38 @@ CREATE TABLE app_meta (
     value TEXT NOT NULL
 );
 SQL);
+            }
+            if ($version < 2) {
+                $pdo->exec(<<<'SQL'
+CREATE TABLE rebuild_jobs (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    connection_id INTEGER NOT NULL,
+    org TEXT NOT NULL,
+    bucket TEXT NOT NULL,
+    source_measurement TEXT NOT NULL,
+    staging_measurement TEXT NOT NULL,
+    field TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    window_seconds INTEGER NOT NULL,
+    range_start_ns INTEGER NOT NULL,
+    range_end_ns INTEGER NOT NULL,
+    phase TEXT NOT NULL DEFAULT 'copy',
+    window_index INTEGER NOT NULL DEFAULT 0,
+    total_windows INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'running',
+    error TEXT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    activated_at INTEGER NULL,
+    completed_at INTEGER NULL,
+    locked_until INTEGER NULL
+);
+CREATE INDEX rebuild_jobs_user_idx ON rebuild_jobs(user_id, created_at);
+CREATE INDEX rebuild_jobs_status_idx ON rebuild_jobs(status);
+SQL);
+            }
             $pdo->exec('PRAGMA user_version = ' . self::SCHEMA_VERSION);
             $pdo->commit();
         } catch (Throwable $e) {

@@ -3,6 +3,45 @@
 All notable changes to InfluxDB Data Manager are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] – 2026-12-26
+
+### Added
+
+- Admin **Migrering** view and an Utforska shortcut **Bygg om measurement…**.
+  The workflow copies one whole measurement into a staging measurement in the
+  same bucket — all fields, tags and timestamps — while converting one chosen
+  field to `float`, `int`, `uint`, `bool` or `string`.
+- Windowed, resumable rebuild jobs persisted in the new `rebuild_jobs` SQLite
+  table (database schema v2; existing v1 databases migrate automatically).
+  Copying and validation are performed one bounded time window per request; a
+  latest-jobs table lets an administrator resume after closing the page.
+- Server-side validation before cutover: per-field source/staging row counts,
+  target field type, source/staging time bounds and an order-independent
+  SHA-256 checksum over every `time, field, type, value, tags` row. A
+  conversion error or any mismatch blocks activation and reports details.
+- Explicit guarded cutover: **Använd staging** activates the verified
+  measurement and selects it in Utforska; **Ta bort gamla measurementen…**
+  requires typing the source measurement name exactly and uses the InfluxDB
+  Delete API over the full supported timestamp range. The old measurement is
+  untouched until that step. Failed or verified staging measurements can be
+  removed with **Ta bort staging**.
+- Audit events for rebuild start, copy completion, verification, activation,
+  failed jobs and staging/source deletion. Configuration backup restore accepts
+  schema v1 backups and clears rebuild jobs; jobs are not exported in backups.
+- Integration, unit and real-Influx coverage for the rebuild lifecycle,
+  conversion failure, activation guard and old-measurement cleanup.
+
+### Notes
+
+- Field types remain per measurement/shard in InfluxDB. The staging
+  measurement starts with a fresh type map; other bucket measurements are not
+  copied.
+- Rebuild is not a snapshot: writers should be paused while it runs. There is
+  no atomic rename/swap, so a staging measurement requires clients to point to
+  its new name; one job converts one field and covers up to 10 000 windows.
+- In-place previews and conversions remain the default for ordinary edits.
+  Use the rebuild workflow for field-type conflicts and similar schema changes.
+
 ## [1.0.0] – 2026-12-26
 
 The first production-oriented release. It replaces the unauthenticated early
@@ -107,4 +146,5 @@ preview with a hardened, installable and testable administration tool.
 - Browser UI has no full automated browser test in CI; the HTTP API, core PHP
   logic and real Docker start/restart are covered by automated tests.
 
+[1.1.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.1.0
 [1.0.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.0.0

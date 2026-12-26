@@ -49,6 +49,7 @@
   <li class="nav-item"><button class="nav-link active" type="button" data-section="explore">Utforska</button></li>
   <li class="nav-item"><button class="nav-link" type="button" data-section="import">Importera</button></li>
   <?php if ($isAdmin): ?>
+  <li class="nav-item"><button class="nav-link" type="button" data-section="migration">Migrering</button></li>
   <li class="nav-item"><button class="nav-link" type="button" data-section="connections">Anslutningar</button></li>
   <li class="nav-item"><button class="nav-link" type="button" data-section="users">Användare</button></li>
   <li class="nav-item"><button class="nav-link" type="button" data-section="backup">Backup</button></li>
@@ -123,6 +124,7 @@
    <div class="d-flex flex-wrap gap-2 justify-content-end mb-3">
     <button id="exportCsvBtn" class="btn btn-outline-success btn-sm" type="button">Exportera CSV</button>
     <button id="exportJsonBtn" class="btn btn-outline-success btn-sm" type="button">Exportera JSON</button>
+    <?php if ($isAdmin): ?><button id="openMigrationBtn" class="btn btn-outline-warning btn-sm" type="button">Bygg om measurement…</button><?php endif; ?>
    </div>
 
    <div class="card shadow-sm mb-3">
@@ -182,6 +184,96 @@
    </div>
   </div>
  </section>
+
+ <?php if ($isAdmin): ?>
+ <section class="app-section d-none" id="section-migration">
+  <div class="alert alert-warning small">
+   <strong>Avancerat – schemaändring.</strong> En staging-measurement skapas i samma bucket med samma taggar, tidsstämplar och alla fields.
+   Ett valt field konverteras till en ny datatyp. Käll-measurementen ändras inte förrän du uttryckligen tar bort den efter verifiering.
+   Pausa skrivningar mot mätningen under tiden. Kräver administratörsroll.
+  </div>
+  <div class="row g-3">
+   <div class="col-xl-4">
+    <div class="card shadow-sm">
+     <div class="card-header fw-semibold">Ny staging-ombyggnad</div>
+     <div class="card-body">
+      <div class="mb-2">
+       <div class="form-label">Källa (väljs i Utforska)</div>
+       <div id="rebuildSourceLabel" class="form-control-plaintext fw-semibold py-0">–</div>
+      </div>
+      <div class="mb-2">
+       <label class="form-label" for="rebuildStaging">Staging-measurement</label>
+       <input id="rebuildStaging" class="form-control" maxlength="255" autocomplete="off">
+       <div class="form-text">Nytt namn i samma bucket. Måste vara tomt på data.</div>
+      </div>
+      <div class="mb-2">
+       <label class="form-label" for="rebuildField">Field att konvertera</label>
+       <input id="rebuildField" class="form-control" list="rebuildFieldList" maxlength="255" autocomplete="off" placeholder="Välj eller skriv field">
+       <datalist id="rebuildFieldList"></datalist>
+      </div>
+      <div class="mb-2">
+       <label class="form-label" for="rebuildTargetType">Ny datatyp</label>
+       <select id="rebuildTargetType" class="form-select">
+        <option value="float">Float</option><option value="int">Integer</option><option value="uint">Unsigned integer</option>
+        <option value="bool">Boolean</option><option value="string">String</option>
+       </select>
+      </div>
+      <div class="mb-3">
+       <label class="form-label" for="rebuildWindow">Tidsfönster per steg</label>
+       <select id="rebuildWindow" class="form-select">
+        <option value="86400">1 dag</option><option value="604800" selected>7 dagar</option><option value="2592000">30 dagar</option>
+       </select>
+       <div class="form-text">Mindre fönster ger kortare steg. Alla tider för mätningen täcks av jobbet.</div>
+      </div>
+      <button id="rebuildStartBtn" class="btn btn-warning w-100" type="button">Starta staging-ombyggnad</button>
+      <div class="form-text mt-2">Alla fields kopieras. Värden som inte kan konverteras stoppar jobbet och rapporteras. Inget skrivs över förrän du aktiverar den verifierade staging-measurementen.</div>
+     </div>
+    </div>
+   </div>
+   <div class="col-xl-8">
+    <div class="card shadow-sm mb-3">
+     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span class="fw-semibold">Aktuellt rebuild-jobb</span>
+      <span id="rebuildJobStatusBadge" class="badge text-bg-secondary d-none"></span>
+     </div>
+     <div class="card-body">
+      <div id="rebuildNoJob" class="text-body-secondary small">Inget jobb valt. Starta en ny ombyggnad eller välj ett jobb i listan.</div>
+      <div id="rebuildJobDetail" class="d-none">
+       <h3 id="rebuildJobTitle" class="h6 mb-2"></h3>
+       <div class="progress" role="progressbar" aria-label="Rebuild-förlopp" aria-valuemin="0" aria-valuemax="100">
+        <div id="rebuildProgressBar" class="progress-bar" style="width:0%"></div>
+       </div>
+       <div id="rebuildProgressText" class="small text-body-secondary mt-1"></div>
+       <div id="rebuildJobMeta" class="small mt-3"></div>
+       <div id="rebuildJobError" class="alert alert-danger small d-none mt-3"></div>
+       <div id="rebuildJobCounts" class="small mt-3"></div>
+       <div id="rebuildJobActions" class="d-flex flex-wrap gap-2 mt-3">
+        <button id="rebuildResumeBtn" class="btn btn-sm btn-primary d-none" type="button">Fortsätt jobbet</button>
+        <button id="rebuildStopBtn" class="btn btn-sm btn-outline-danger d-none" type="button">Stoppa och ta bort staging</button>
+        <button id="rebuildActivateBtn" class="btn btn-sm btn-success d-none" type="button">Använd staging</button>
+        <button id="rebuildDeleteStagingBtn" class="btn btn-sm btn-outline-danger d-none" type="button">Ta bort staging</button>
+        <button id="rebuildDeleteSourceBtn" class="btn btn-sm btn-danger d-none" type="button">Ta bort gamla measurementen…</button>
+       </div>
+       <div id="rebuildJobHint" class="small text-body-secondary mt-3"></div>
+      </div>
+     </div>
+    </div>
+    <div class="card shadow-sm">
+     <div class="card-header d-flex justify-content-between align-items-center">
+      <span class="fw-semibold">Senaste rebuild-jobb</span>
+      <button id="rebuildRefreshJobsBtn" class="btn btn-sm btn-outline-secondary" type="button">Uppdatera</button>
+     </div>
+     <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+       <thead><tr><th>Skapad</th><th>Källa → staging</th><th>Field → typ</th><th>Status</th><th></th></tr></thead>
+       <tbody id="rebuildJobsBody"></tbody>
+      </table>
+     </div>
+    </div>
+   </div>
+  </div>
+ </section>
+ <?php endif; ?>
 
  <section class="app-section d-none" id="section-import">
   <div class="card shadow-sm mx-auto section-narrow">
@@ -433,6 +525,19 @@
 <?php endif; ?>
 
 <?php if ($isAdmin): ?>
+<div class="modal fade" id="rebuildDeleteModal" tabindex="-1" aria-hidden="true">
+ <div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h2 class="modal-title fs-5">Ta bort gammal measurement</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+  <div class="modal-body">
+   <div class="alert alert-danger small">Detta raderar all data i den gamla measurementen – alla fields, taggar och tidpunkter. Åtgärden kan inte ångras och påverkar inte staging-measurementen.</div>
+   <p class="small mb-2">Staging är aktiverad. Kontrollera datan i Utforska innan du fortsätter. Skriv <code id="rebuildDeleteExpectedName"></code> för att bekräfta.</p>
+   <label class="visually-hidden" for="rebuildDeleteInput">Bekräfta measurementsnamn</label>
+   <input id="rebuildDeleteInput" class="form-control" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button><button id="rebuildDeleteConfirmBtn" class="btn btn-danger" type="button" disabled>Ta bort permanent</button></div>
+ </div></div>
+</div>
+
 <div class="modal fade" id="userModal" tabindex="-1" aria-hidden="true">
  <div class="modal-dialog"><div class="modal-content">
   <form id="userForm">

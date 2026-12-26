@@ -209,7 +209,7 @@ TestRunner::test('Fresh install shows setup; setup is CSRF-protected and logs in
     t_same(false, $s['authenticated']);
     t_same(true, $s['setup_required']);
     t_same($app->csrf, $s['csrf']);
-    t_same('1.0.0', $s['version']);
+    t_same('1.1.0', $s['version']);
 
     jassert($app->postJson('setup', ['username' => 'admin', 'password' => $S->password], false), 403);
     t_same(0, (int)(new PDO('sqlite:' . $S->tmp . '/appdata/app.sqlite'))->query('SELECT COUNT(*) FROM users')->fetchColumn());
@@ -696,6 +696,137 @@ TestRunner::test('Own password change rotates session and old password stops wor
     $j = jassert($login);
     $app->csrf = $j['csrf'];
     t_same(true, jassert($app->getJson('session'))['authenticated']);
+});
+
+TestRunner::test('Rebuild measurement: staging copy, verified type change, activation and source cleanup', function () use ($app, $S): void {
+    $rows = [
+        ['time' => '2026-01-16T10:00:00Z', 'measurement' => 'rebuild_demo', 'field' => 'reading', 'value' => '21.5', 'type' => 'string', 'tags' => ['host' => 'x']],
+        ['time' => '2026-01-16T10:00:00Z', 'measurement' => 'rebuild_demo', 'field' => 'label', 'value' => 'first', 'type' => 'string', 'tags' => ['host' => 'x']],
+        ['time' => '2026-01-16T11:00:00Z', 'measurement' => 'rebuild_demo', 'field' => 'reading', 'value' => '42.0', 'type' => 'string', 'tags' => ['host' => 'x']],
+        ['time' => '2026-01-16T11:00:00Z', 'measurement' => 'rebuild_demo', 'field' => 'label', 'value' => 'second', 'type' => 'string', 'tags' => ['host' => 'x']],
+        ['time' => '2026-01-16T12:00:00Z', 'measurement' => 'rebuild_demo', 'field' => 'reading', 'value' => '7.25', 'type' => 'string', 'tags' => ['host' => 'x']],
+        ['time' => '2026-01-16T12:00:00Z', 'measurement' => 'rebuild_demo', 'field' => 'label', 'value' => 'third', 'type' => 'string', 'tags' => ['host' => 'x']],
+        ['time' => '2026-01-16T10:00:00Z', 'measurement' => 'rebuild_bad', 'field' => 'reading', 'value' => 'not-a-number', 'type' => 'string', 'tags' => ['host' => 'bad']],
+        ['time' => '2026-01-16T10:00:00Z', 'measurement' => 'rebuild_bad', 'field' => 'label', 'value' => 'keep-me', 'type' => 'string', 'tags' => ['host' => 'bad']],
+    ];
+    $import = jassert($app->postJson('preview', [
+        'connection_id' => $S->connId, 'bucket' => 'metrics', 'org' => 'test-org', 'kind' => 'import',
+        'format' => 'json', 'data' => json_encode($rows),
+    ]));
+    t_same(4, $import['counts']['points']);
+    t_same(8, $import['counts']['fields']);
+    $applied = jassert($app->postJson('preview.apply', ['id' => $import['id']]));
+    t_same(true, $applied['ok']);
+    t_same(8, $applied['fields_written']);
+
+    $dataRange = ['bucket' => 'metrics', 'start' => '2026-01-16T09:00:00Z', 'stop' => '2026-01-16T13:00:00Z', 'org' => 'test-org', 'limit' => 500];
+    $before = jassert($app->getJson('data', array_merge($dataRange, ['measurement' => 'rebuild_demo'])));
+    t_same(6, $before['count']);
+    t_same('string', find_row($before['rows'], '2026-01-16T10:00:00.000000000Z', 'reading', ['host' => 'x'])['type']);
+
+    $start = ['connection_id' => $S->connId, 'org' => 'test-org', 'bucket' => 'metrics', 'source_measurement' => 'rebuild_demo',
+        'staging_measurement' => 'rebuild_demo_stg', 'field' => 'reading', 'target_type' => 'float', 'window_seconds' => 86400];
+    $missingField = $app->postJson('rebuild.start', array_merge($start, ['field' => 'no_such_field']));
+    t_same(422, $missingField['status']);
+
+    $job = jassert($app->postJson('rebuild.start', $start));
+    t_same('running', $job['status']);
+    t_same('copy', $job['phase']);
+    t_same(1, $job['total_windows']);
+
+    $steps = 0;
+    while ($job['status'] === 'running' && $steps < 10) {
+        $job = jassert($app->postJson('rebuild.step', ['id' => $job['id']]));
+        $steps++;
+    }
+    t_same('verified', $job['status'], 'rebuild verification failed: ' . ($job['error'] ?? ''));
+    t_same(6, $job['source_rows']);
+    t_same(3, $job['converted_rows']);
+    $readingCount = null;
+    foreach ($job['field_counts'] as $fc) {
+        if ($fc['field'] === 'reading') {
+            $readingCount = $fc;
+        }
+    }
+    t_same(3, $readingCount['expected']);
+    t_same(3, $readingCount['actual']);
+
+    $staging = jassert($app->getJson('data', array_merge($dataRange, ['measurement' => 'rebuild_demo_stg'])));
+    t_same(6, $staging['count']);
+    $converted = find_row($staging['rows'], '2026-01-16T10:00:00.000000000Z', 'reading', ['host' => 'x']);
+    t_same(21.5, $converted['value']);
+    t_same('float', $converted['type']);
+    $label = find_row($staging['rows'], '2026-01-16T11:00:00.000000000Z', 'label', ['host' => 'x']);
+    t_same('second', $label['value']);
+    t_same('string', $label['type']);
+    $sourceStill = jassert($app->getJson('data', array_merge($dataRange, ['measurement' => 'rebuild_demo'])));
+    t_same(6, $sourceStill['count']);
+    t_same('string', find_row($sourceStill['rows'], '2026-01-16T10:00:00.000000000Z', 'reading', ['host' => 'x'])['type']);
+
+    // Starting again over a non-empty staging measurement must be blocked.
+    t_same(409, $app->postJson('rebuild.start', $start)['status']);
+    $jobs = jassert($app->getJson('rebuild.jobs'));
+    t_true(count(array_filter($jobs['jobs'], fn($j) => $j['id'] === $job['id'] && $j['status'] === 'verified')) === 1);
+
+    $job = jassert($app->postJson('rebuild.activate', ['id' => $job['id']]));
+    t_same('activated', $job['status']);
+    $wrongConfirm = $app->postJson('rebuild.delete-source', ['id' => $job['id'], 'confirm_name' => 'rebuild_demo_wrong']);
+    t_same(422, $wrongConfirm['status']);
+    $job = jassert($app->postJson('rebuild.delete-source', ['id' => $job['id'], 'confirm_name' => 'rebuild_demo']));
+    t_same('done', $job['status']);
+    $gone = jassert($app->getJson('data', array_merge($dataRange, ['measurement' => 'rebuild_demo'])));
+    t_same(0, $gone['count']);
+    $stillStaging = jassert($app->getJson('data', array_merge($dataRange, ['measurement' => 'rebuild_demo_stg'])));
+    t_same(6, $stillStaging['count']);
+
+    $bad = jassert($app->postJson('rebuild.start', [
+        'connection_id' => $S->connId, 'org' => 'test-org', 'bucket' => 'metrics', 'source_measurement' => 'rebuild_bad',
+        'staging_measurement' => 'rebuild_bad_stg', 'field' => 'reading', 'target_type' => 'float', 'window_seconds' => 86400,
+    ]));
+    $bad = jassert($app->postJson('rebuild.step', ['id' => $bad['id']]));
+    t_same('failed', $bad['status']);
+    t_contains('Kunde inte konvertera', (string)$bad['error']);
+    t_contains('not-a-number', (string)$bad['error']);
+    $badSource = jassert($app->getJson('data', array_merge($dataRange, ['measurement' => 'rebuild_bad'])));
+    t_same(2, $badSource['count']);
+    $bad = jassert($app->postJson('rebuild.delete-staging', ['id' => $bad['id']]));
+    t_same('cancelled', $bad['status']);
+    $badStaging = jassert($app->getJson('data', array_merge($dataRange, ['measurement' => 'rebuild_bad_stg'])));
+    t_same(0, $badStaging['count']);
+
+    $tamperRows = [
+        ['time' => '2026-01-16T10:00:00Z', 'measurement' => 'rebuild_tamper', 'field' => 'reading', 'value' => '1.5', 'type' => 'string', 'tags' => ['host' => 't']],
+        ['time' => '2026-01-16T10:00:00Z', 'measurement' => 'rebuild_tamper', 'field' => 'label', 'value' => 'a', 'type' => 'string', 'tags' => ['host' => 't']],
+    ];
+    $ti = jassert($app->postJson('preview', [
+        'connection_id' => $S->connId, 'bucket' => 'metrics', 'org' => 'test-org', 'kind' => 'import',
+        'format' => 'json', 'data' => json_encode($tamperRows),
+    ]));
+    jassert($app->postJson('preview.apply', ['id' => $ti['id']]));
+    $tamper = jassert($app->postJson('rebuild.start', [
+        'connection_id' => $S->connId, 'org' => 'test-org', 'bucket' => 'metrics', 'source_measurement' => 'rebuild_tamper',
+        'staging_measurement' => 'rebuild_tamper_stg', 'field' => 'reading', 'target_type' => 'float', 'window_seconds' => 86400,
+    ]));
+    $tamper = jassert($app->postJson('rebuild.step', ['id' => $tamper['id']]));
+    t_same('running', $tamper['status']);
+    t_same('validate', $tamper['phase']);
+    $extra = jassert($app->postJson('preview', [
+        'connection_id' => $S->connId, 'bucket' => 'metrics', 'org' => 'test-org', 'kind' => 'import', 'format' => 'json',
+        'data' => json_encode([
+            ['time' => '2026-01-16T11:00:00Z', 'measurement' => 'rebuild_tamper_stg', 'field' => 'reading', 'value' => 99.0, 'type' => 'float', 'tags' => ['host' => 't']],
+            ['time' => '2026-01-16T11:00:00Z', 'measurement' => 'rebuild_tamper_stg', 'field' => 'label', 'value' => 'tamper', 'type' => 'string', 'tags' => ['host' => 't']],
+        ]),
+    ]));
+    jassert($app->postJson('preview.apply', ['id' => $extra['id']]));
+    $tamper = jassert($app->postJson('rebuild.step', ['id' => $tamper['id']]));
+    t_same('failed', $tamper['status']);
+    t_contains('Valideringen misslyckades', (string)$tamper['error']);
+    t_same(2, jassert($app->getJson('data', array_merge($dataRange, ['measurement' => 'rebuild_tamper'])))['count']);
+    $tamper = jassert($app->postJson('rebuild.delete-staging', ['id' => $tamper['id']]));
+    t_same('cancelled', $tamper['status']);
+
+    $anon = new HttpClient($S->appBase, $S->tmp . '/anon3.cookies');
+    t_same(401, $anon->getJson('rebuild.jobs')['status']);
 });
 
 // Print server logs on failure before cleanup.

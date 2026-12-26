@@ -333,6 +333,49 @@ try {
             }
             json_out(OperationService::apply($id, (int)$user['id']));
 
+        case 'rebuild.jobs':
+            api_method('GET');
+            $user = Auth::requireRole('admin');
+            json_out(['jobs' => MeasurementRebuildService::listJobs((int)$user['id'])]);
+
+        case 'rebuild.status':
+            api_method('GET');
+            $user = Auth::requireRole('admin');
+            json_out(MeasurementRebuildService::get((string)($_GET['id'] ?? ''), (int)$user['id']));
+
+        case 'rebuild.start':
+            api_method('POST');
+            $user = Auth::requireRole('admin');
+            json_out(MeasurementRebuildService::start(body_json(), (int)$user['id']));
+
+        case 'rebuild.step':
+            api_method('POST');
+            $user = Auth::requireRole('admin');
+            $b = body_json();
+            json_out(MeasurementRebuildService::step((string)($b['id'] ?? ''), (int)$user['id']));
+
+        case 'rebuild.activate':
+            api_method('POST');
+            $user = Auth::requireRole('admin');
+            $b = body_json();
+            json_out(MeasurementRebuildService::activate((string)($b['id'] ?? ''), (int)$user['id']));
+
+        case 'rebuild.delete-staging':
+            api_method('POST');
+            $user = Auth::requireRole('admin');
+            $b = body_json();
+            json_out(MeasurementRebuildService::deleteStaging((string)($b['id'] ?? ''), (int)$user['id']));
+
+        case 'rebuild.delete-source':
+            api_method('POST');
+            $user = Auth::requireRole('admin');
+            $b = body_json();
+            json_out(MeasurementRebuildService::deleteSource(
+                (string)($b['id'] ?? ''),
+                (int)$user['id'],
+                (string)($b['confirm_name'] ?? '')
+            ));
+
         case 'users':
             api_method('GET');
             Auth::requireRole('admin');

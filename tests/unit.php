@@ -21,6 +21,8 @@ TestRunner::test('RFC3339 nanosecond round trip and offsets', function (): void 
     t_same('1969-12-31T23:59:59.999999999Z', ns_to_rfc3339(-1));
     t_same(rfc3339_to_ns('2026-01-15T10:00:00.123456789Z'), rfc3339_to_ns('2026-01-15T11:00:00.123456789+01:00'));
     t_same('2026-01-15T10:00:00.123456789Z', validate_rfc3339('2026-01-15T11:00:00.123456789+01:00'));
+    t_same('1677-09-21T00:12:44.000000000Z', ns_to_rfc3339(rfc3339_to_ns('1677-09-21T00:12:44.000000000Z')));
+    t_same('2262-04-11T23:47:16.854775806Z', ns_to_rfc3339(rfc3339_to_ns('2262-04-11T23:47:16.854775806Z')));
     t_throws(fn() => validate_rfc3339('2026-13-40T10:00:00Z'), InvalidArgumentException::class);
     t_throws(fn() => validate_rfc3339('2026-01-15T10:00:00'), InvalidArgumentException::class, 'RFC3339');
     t_throws(fn() => validate_rfc3339("2026-01-15T10:00:00Z\n|> drop()"), InvalidArgumentException::class);
@@ -200,7 +202,8 @@ TestRunner::test('Credential encryption and password backup envelope', function 
 
 TestRunner::test('Database schema, users, roles and last-admin protection', function (): void {
     t_true(Database::pdo()->query("SELECT name FROM sqlite_master WHERE type='table' AND name='users'")->fetchColumn() !== false);
-    t_same(1, (int)Database::pdo()->query('PRAGMA user_version')->fetchColumn());
+    t_same(2, (int)Database::pdo()->query('PRAGMA user_version')->fetchColumn());
+    t_true(Database::pdo()->query("SELECT name FROM sqlite_master WHERE type='table' AND name='rebuild_jobs'")->fetchColumn() !== false);
     t_true(Auth::setupRequired());
     $id = Auth::createUser('admin', 'correct-horse-battery', 'admin');
     t_same(1, $id);
@@ -260,6 +263,28 @@ TestRunner::test('Encrypted settings backup hides secrets and decrypts to the ri
     t_true(count($payload['users']) >= 1);
     t_throws(fn() => BackupService::restore($json, 'wrong-passphrase'), InvalidArgumentException::class);
     t_throws(fn() => BackupService::restore('{"format":"nope"}', 'backup-passphrase'), InvalidArgumentException::class);
+
+    // A backup made by schema v1 (release 1.0.0) must still restore.
+    $legacyPayload = $payload;
+    $legacyPayload['schema_version'] = 1;
+    $legacyEnvelope = $envelope;
+    $legacyEnvelope['encrypted_payload'] = Crypto::encryptWithPassword(
+        json_encode($legacyPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        'backup-passphrase'
+    );
+    $restored = BackupService::restore(json_encode($legacyEnvelope), 'backup-passphrase');
+    t_same(true, $restored['logout_required']);
+    t_same(0, (int)Database::pdo()->query('SELECT COUNT(*) FROM rebuild_jobs')->fetchColumn());
+});
+
+TestRunner::test('Schema v1 database upgrades to v2 and creates rebuild_jobs', function () use ($tmp): void {
+    $path = $tmp . '/schema-v1-upgrade.sqlite';
+    $pdo = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $pdo->exec('PRAGMA user_version = 1');
+    $migration = new ReflectionMethod(Database::class, 'migrate');
+    $migration->invoke(null, $pdo);
+    t_same(2, (int)$pdo->query('PRAGMA user_version')->fetchColumn());
+    t_true($pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='rebuild_jobs'")->fetchColumn() !== false);
 });
 
 t_rmdir_recursive($tmp);

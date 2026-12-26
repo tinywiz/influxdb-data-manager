@@ -5,7 +5,7 @@ time-series data, correct values safely, move or copy points, import/export
 CSV/JSON and keep an audit trail – with authentication, roles and encrypted
 credential storage.
 
-Version 1.0.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
+Version 1.1.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
 
 > This tool can change and delete production data. Every mutation is shown as a
 > server-side preview before it can be applied. Read
@@ -29,6 +29,11 @@ Version 1.0.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · 
   buckets, delete whole points, import CSV/JSON. A preview contains counts,
   before/after values, destination identities, warnings and blocking errors.
   Previews are stored server-side, expire after 15 minutes and are single-use.
+- **Guarded measurement rebuild** (admin): copy one whole measurement into a
+  staging measurement in the same bucket while converting one field to a new
+  type. Data is processed in bounded time windows, validated by per-field
+  counts and a SHA-256 checksum, then explicitly activated. The old measurement
+  is only removed after a typed-name confirmation.
 - **Correct InfluxDB point semantics**: a point is identified by measurement,
   tag set and timestamp. Editing a field overwrites only that field; deleting
   or moving a point covers every field of the point. Destination collisions
@@ -114,8 +119,8 @@ docker run -d --name influxdb-data-manager --restart unless-stopped \
   ghcr.io/tinywiz/influxdb-data-manager:latest
 ```
 
-Tags published by the workflow: `latest` (main / releases), `v1.0.0` (release
-tag), `1.0.0`, `1.0`, plus branch and `sha-` tags. Use a pinned version tag for
+Tags published by the workflow: `latest` (main / releases), `v1.1.0` (release
+tag), `1.1.0`, `1.1`, plus branch and `sha-` tags. Use a pinned version tag for
 reproducible deployments.
 
 ## Configuration
@@ -228,7 +233,9 @@ field values can share that identity.
 - **Type conflicts**: InfluxDB stores field types per field and shard. A
   conversion may be rejected if the type is already established in the
   shard. The preview warns; a rejected write is reported and is not followed by
-  deletes. Changing a type where the shard permits it still works.
+  deletes. Changing a type where the shard permits it still works. To change
+  the type of a field with existing history, use **Bygg om measurement…**
+  under the admin tab **Migrering**.
 - **Partial failure**: a failed write is reported with the number of field
   values written. Do not assume success from the HTTP response alone – read the
   result message and reload the data. A consumed preview must be recreated.
@@ -258,6 +265,69 @@ Select rows with the checkboxes, then use the toolbar:
 The preview dialog shows counts, warnings/errors, a table of before/after
 field values and a before/after chart for numeric value changes. Tick the
 confirmation box, then **Tillämpa**.
+
+### Rebuild measurement (field-type migration)
+
+InfluxDB fixes a field's type per measurement and shard. An in-place type
+conversion can therefore be rejected with `field type conflict`. For this
+case, administrators have a guarded **Migrering** tab with a **Bygg om
+measurement…** shortcut in Utforska. It builds a fresh staging measurement in
+the same bucket; other measurements in the bucket are not copied.
+
+1. In **Utforska**, select the source bucket and measurement. Open
+   **Bygg om measurement…** (or **Migrering**).
+2. Choose a new staging name (prefilled, must not exist), the field to
+   convert, its new type and the time window used per step. Click
+   **Starta staging-ombyggnad**.
+3. The job copies *all* fields, tags and timestamps to the staging measurement
+   over time windows. The chosen field is converted; all other fields keep
+   their original type. Start with the full measurement range shown in the
+   job.
+4. When copying is complete, the job validates the staging measurement against
+   what was read from the source: rows per field, target type, time bounds and
+   an order-independent SHA-256 checksum of every `time, field, type, value,
+   tags` row. **Verified** means that this check passed.
+5. **Använd staging** marks the job activated and selects the staging
+   measurement in Utforska. Check the result there. The old measurement is
+   still present.
+6. **Ta bort gamla measurementen…** opens a confirmation where you must type
+   the source measurement's exact name. It deletes the source measurement's
+   data over the full supported timestamp range and marks the job **Klar**.
+   **Ta bort staging** is available for failed or verified jobs that should be
+   discarded.
+
+The old measurement is never changed during copying or validation. A value
+that cannot be converted (for example `offline` when changing string to
+float) stops the job with a concrete field/time/value message and leaves the
+source intact; the partially written staging measurement can be removed with
+**Ta bort staging**. Job state and per-field progress are stored in the
+`rebuild_jobs` SQLite table (database schema v2). After a page reload or a
+paused transfer, choose the job in the latest-jobs table and click
+**Fortsätt jobbet**. Jobs are not part of the encrypted configuration backup;
+restoring a configuration backup clears rebuild jobs.
+
+Important boundaries:
+
+- Stop producers and other writers against the measurement while a rebuild
+  runs. This is not a transaction or a snapshot: validation proves that
+  staging matches the source rows that were read, but a write made after its
+  time window has been copied is not detected and will be missing from
+  staging. Writes made to the old measurement after verification are removed
+  when you delete it. Pause writes until cutover is complete.
+- A staging measurement is a **new name**. InfluxDB cannot rename or atomically
+  swap a measurement, so dashboards, tasks and external clients must be
+  pointed to it. If the old name must remain, plan a maintenance window and a
+  later same-name re-import; do not expect an in-place rename.
+- A job handles one field. Run another rebuild from the staging result for
+  additional fields. The range is capped at 10 000 time windows; choose a
+  larger window for extremely sparse/long ranges. If a step times out at your
+  proxy, choose a smaller window and start a new job.
+- The supported time range follows InfluxDB's nanosecond limits but is
+  slightly narrower at the extreme lower and upper boundaries.
+- The feature is admin-only because activating and deleting data are guarded
+  by explicit, audited actions. The connection token still needs write and
+  delete permission on the bucket (the same permission the normal edit
+  features need).
 
 ### Import and export formats
 
@@ -465,7 +535,8 @@ node --check public/assets/app.js   # frontend syntax
 `tests/integration.php` starts PHP's built-in servers on loopback and exercises
 setup/login, CSRF, roles, connection encryption, metadata, bounded queries,
 previews, writes, moves, copy, delete, import/export, backup/restore and
-password changes. It has no external network dependency.
+password changes, plus the guarded measurement rebuild lifecycle. It has no
+external network dependency.
 
 Real InfluxDB acceptance test (requires a running InfluxDB 2.x with an
 all-access test token; it creates uniquely named buckets and removes them):
@@ -518,7 +589,7 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
 | HTTP 404 / organization error | The chosen organization name/ID does not exist for this connection. Pick it from the organization selector or correct it under Anslutningar. |
 | "Tidsintervallet är för stort" | Narrow the range or increase `MAX_QUERY_RANGE_DAYS`. |
 | "Fler rader finns" | Increase **Max rader** (max 5 000) or narrow the range/field. |
-| "field type conflict" | InfluxDB has an established field type in that shard. Keep the current type or move data to a new shard/measurement where the type can differ. |
+| "field type conflict" | InfluxDB has an established field type in that shard. Keep the current type or use **Bygg om measurement…** under **Migrering** to build a typed staging measurement, validate it and switch over. |
 | Preview says errors | Resolve collisions/validation errors (`apply_allowed=false`); start a new preview after refreshing the data. |
 | Session expires immediately; login loops behind HTTPS | Set `TRUST_PROXY=true` behind a TLS proxy that sets `X-Forwarded-Proto`; otherwise cookies are not marked Secure/Strict headers are not applied. |
 | App can't write storage | Ensure the data directory is writable by `www-data` (Docker) / `http` (Synology Web Station). |
@@ -530,7 +601,13 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
 ## Known limitations
 
 - InfluxDB Delete API removes whole points, not individual fields.
-- In-place field type conversion is subject to InfluxDB shard type rules.
+- In-place field type conversion is subject to InfluxDB shard type rules. A
+  **Migrering** rebuild solves that by creating a staging measurement, but it
+  cannot rename or atomically swap a measurement and must be run with writers
+  paused.
+- A rebuild handles one field per job, copies a whole measurement, and uses a
+  new measurement name. Jobs themselves are not included in configuration
+  backups.
 - Configuration backups exclude time-series data; use native InfluxDB backup.
 - The SQLite snapshot must be restored manually (the encrypted configuration
   backup has in-app restore).
@@ -546,7 +623,8 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
 
 ## Version history
 
-See [CHANGELOG.md](CHANGELOG.md). **1.0.0** is the first stable release.
+See [CHANGELOG.md](CHANGELOG.md). **1.1.0** adds guarded measurement rebuilds
+for field-type migration; 1.0.0 was the first stable release.
 
 ## License
 

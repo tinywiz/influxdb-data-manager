@@ -4,7 +4,7 @@ LABEL org.opencontainers.image.title="InfluxDB Data Manager" \
       org.opencontainers.image.description="Secure web-based InfluxDB 2.x data browser and editor" \
       org.opencontainers.image.source="https://github.com/tinywiz/influxdb-data-manager" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="1.0.0"
+      org.opencontainers.image.version="1.1.0"
 
 # curl, pdo_sqlite and sodium (libsodium) are already built into the official
 # PHP Apache image. Only Apache's headers module and our configuration are added.
