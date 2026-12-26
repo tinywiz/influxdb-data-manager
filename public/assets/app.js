@@ -106,6 +106,61 @@
     $('stopTime').value = toLocalInput(now);
   }
 
+  function parseLocalDate(id) {
+    const value = $(id).value;
+    const date = value ? new Date(value) : null;
+    return date && !isNaN(date.getTime()) ? date : null;
+  }
+
+  function setTimeRange(start, stop, fetchData) {
+    $('startTime').value = toLocalInput(start);
+    $('stopTime').value = toLocalInput(stop);
+    if (fetchData && state.measurement) loadData();
+  }
+
+  function applyTimePreset(preset) {
+    const stop = new Date();
+    const start = new Date(stop);
+    if (preset === '1y') start.setFullYear(start.getFullYear() - 1);
+    else {
+      const amount = Number.parseInt(preset, 10);
+      if (!Number.isFinite(amount) || amount < 1) return;
+      start.setDate(start.getDate() - amount);
+    }
+    setTimeRange(start, stop, true);
+  }
+
+  function shiftCalendar(date, unit, amount) {
+    const moved = new Date(date);
+    if (unit === 'day') moved.setDate(moved.getDate() + amount);
+    else if (unit === 'week') moved.setDate(moved.getDate() + amount * 7);
+    else if (unit === 'month') {
+      const day = moved.getDate();
+      moved.setDate(1);
+      moved.setMonth(moved.getMonth() + amount);
+      const lastDay = new Date(moved.getFullYear(), moved.getMonth() + 1, 0).getDate();
+      moved.setDate(Math.min(day, lastDay));
+    } else if (unit === 'year') {
+      const month = moved.getMonth(), day = moved.getDate();
+      moved.setDate(1);
+      moved.setFullYear(moved.getFullYear() + amount);
+      moved.setMonth(month);
+      const lastDay = new Date(moved.getFullYear(), month + 1, 0).getDate();
+      moved.setDate(Math.min(day, lastDay));
+    }
+    return moved;
+  }
+
+  function shiftTimeRange(direction) {
+    const start = parseLocalDate('startTime'), stop = parseLocalDate('stopTime');
+    if (!start || !stop || stop <= start) {
+      notify(T('Ange ett giltigt Från/Till-intervall innan du flyttar det.'), 'warning');
+      return;
+    }
+    const unit = $('timeShiftUnit').value;
+    setTimeRange(shiftCalendar(start, unit, direction), shiftCalendar(stop, unit, direction), true);
+  }
+
   const timeFormatter = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
   function fmtTime(iso) {
@@ -217,7 +272,13 @@
       window.location.reload();
       throw new Error(T('Din inloggning har gått ut.'));
     }
-    if (!data) throw new Error(T('Ogiltigt svar från servern (HTTP {status}).', { status: res.status }));
+    if (!data) {
+      const type = (res.headers.get('Content-Type') || '').toLowerCase();
+      const hint = res.status >= 500
+        ? T('Servern returnerade en felsida i stället för appens JSON-svar. Felet kan ha uppstått innan API-felhanteringen, till exempel vid PHP-start eller databasåtkomst. Kontrollera PHP-/Apache- eller containerloggen.')
+        : T('Servern returnerade ett tomt eller ogiltigt API-svar. Kontrollera PHP-/Apache- eller containerloggen om problemet fortsätter.');
+      throw new Error(T('Ogiltigt svar från servern (HTTP {status}, {type}). ', { status: res.status, type: type || T('okänd innehållstyp') }) + hint);
+    }
     if (!res.ok || data.error) throw new Error(data.error || T('Något gick fel (HTTP {status}).', { status: res.status }));
     return data;
   }
@@ -240,7 +301,10 @@
     const isDownload = (res.headers.get('Content-Disposition') || '').toLowerCase().indexOf('attachment') === 0;
     if (!res.ok || (ct.indexOf('application/json') === 0 && !isDownload)) {
       let message = T('Nedladdningen misslyckades (HTTP {status}).', { status: res.status });
-      try { const j = await res.json(); if (j && j.error) message = j.error; } catch (e) { /* ignore */ }
+      try { const j = await res.json(); if (j && j.error) message = j.error; }
+      catch (e) {
+        if (res.status >= 500) message += ' ' + T('Servern returnerade ingen JSON-förklaring. Kontrollera PHP-/Apache- eller containerloggen.');
+      }
       throw new Error(message);
     }
     return { blob: await res.blob(), filename: filenameFromDisposition(res.headers.get('Content-Disposition'), 'download') };
@@ -318,6 +382,22 @@
       return '<option value="' + c.id + '">' + esc(c.name) + '</option>';
     }).join('');
     sel.value = state.activeConnectionId ? String(state.activeConnectionId) : String(state.connections[0].id);
+    updateExploreScope();
+  }
+
+  function updateExploreScope() {
+    const target = $('exploreScope');
+    if (!target) return;
+    const connection = state.connections.find(function (item) { return item.id === state.activeConnectionId; });
+    const parts = [
+      [T('Anslutning'), connection ? connection.name : T('Ingen anslutning')],
+      [T('Organisation'), state.org || T('Ingen organisation vald')],
+      [T('Bucket'), state.bucket || T('Ingen bucket vald')],
+      [T('Measurement'), state.measurement || T('Ingen measurement vald')]
+    ];
+    target.innerHTML = parts.map(function (part) {
+      return '<span class="badge text-bg-light border"><span class="text-body-secondary">' + esc(part[0]) + ':</span> ' + esc(part[1]) + '</span>';
+    }).join('');
   }
 
   function showNoConnection() {
@@ -381,6 +461,7 @@
       return '<option value="' + esc(o.name) + '">' + esc(o.name) + '</option>';
     }).join('');
     if (state.org !== null) sel.value = state.org;
+    updateExploreScope();
   }
 
   async function loadBuckets() {
@@ -402,6 +483,7 @@
     } else {
       state.bucket = null;
     }
+    updateExploreScope();
     $('importBucketLabel').textContent = state.bucket || '–';
     await loadMeasurements();
   }
@@ -419,6 +501,7 @@
     if (!bucket || bucket === state.bucket) return;
     state.bucket = bucket;
     state.measurement = null;
+    updateExploreScope();
     state.rows = [];
     state.selected.clear();
     $('bucketSelect').value = bucket;
@@ -448,6 +531,7 @@
     clearTagFilters();
     if (!state.bucket) {
       state.measurement = null;
+      updateExploreScope();
       state.rows = [];
       if (state.table) state.table.clear().draw();
       $('resultSummary').textContent = T('Ingen bucket vald.');
@@ -467,6 +551,7 @@
       : '<option value="">' + esc(T('Inga measurements')) + '</option>';
     if (!names.length) {
       state.measurement = null;
+      updateExploreScope();
       state.rows = [];
       if (state.table) state.table.clear().draw();
       $('resultSummary').textContent = T('Inga measurements hittades i sökfönstret.');
@@ -476,6 +561,7 @@
     }
     state.measurement = (preferredName && names.indexOf(preferredName) >= 0) ? preferredName : names[0];
     sel.value = state.measurement;
+    updateExploreScope();
     await loadFieldsAndTags();
     await loadData();
     refreshRebuildForm();
@@ -876,6 +962,11 @@
     state.previewApplyKind = p.kind;
     $('previewTitle').textContent = p.title || T('Förhandsgranskning');
     $('previewSummary').textContent = previewSummary(p);
+    const measurements = [...new Set((p.changes || []).map(function (change) { return change.measurement; }).filter(Boolean))];
+    let scope = T('Anslutning') + ': ' + (p.connection_name || T('Aktiv anslutning')) + ' · ' + T('Bucket') + ': ' + (p.bucket || '–');
+    if (measurements.length) scope += ' · ' + T('Källa') + ': ' + measurements.slice(0, 3).join(', ') + (measurements.length > 3 ? ' +' + (measurements.length - 3) : '');
+    if (p.target_measurement) scope += ' → ' + T('Mål') + ': ' + p.target_measurement;
+    $('previewScope').textContent = scope;
     const counts = p.counts || {};
     const pointLabel = Number(counts.points || 0) === 1 ? T('datapunkt') : T('datapunkter');
     const fieldLabel = Number(counts.fields || 0) === 1 ? T('field-värde') : T('field-värden');
@@ -2086,6 +2177,11 @@
   }
 
   function bindFilters() {
+    document.querySelectorAll('[data-time-range]').forEach(function (button) {
+      button.addEventListener('click', function () { applyTimePreset(button.dataset.timeRange); });
+    });
+    $('shiftTimeBack').addEventListener('click', function () { shiftTimeRange(-1); });
+    $('shiftTimeForward').addEventListener('click', function () { shiftTimeRange(1); });
     $('addTagFilter').addEventListener('click', addTagFilterRow);
     $('loadDataBtn').addEventListener('click', loadData);
     $('resetFiltersBtn').addEventListener('click', async function () {
@@ -2105,6 +2201,7 @@
     });
     $('measurementSelect').addEventListener('change', async function () {
       state.measurement = this.value || null;
+      updateExploreScope();
       clearTagFilters();
       state.selected.clear();
       state.rows = [];

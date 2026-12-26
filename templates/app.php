@@ -116,12 +116,14 @@
   <div class="page-kicker">Data</div>
   <h1 class="page-title">Utforska data</h1>
   <p class="page-lead">Välj bucket, measurement och tidsperiod för att hitta data. Markera rader för att redigera värden, ändra tid, flytta, kopiera eller radera.</p>
+  <div id="exploreScope" class="explore-scope" aria-live="polite"></div>
  </header>
   <div id="exploreBody">
    <div class="card shadow-sm mb-3">
     <div class="card-header fw-semibold">Filtrera data</div>
     <div class="card-body">
-     <div class="row g-2 align-items-end">
+     <div class="filter-group-label">Datakälla</div>
+     <div class="row g-2 align-items-end filter-group-row">
       <div class="col-6 col-lg-3 col-xxl-2">
        <label class="form-label small" for="bucketSelect">Bucket</label>
        <select id="bucketSelect" class="form-select"></select>
@@ -134,24 +136,9 @@
        <label class="form-label small" for="fieldSelect">Field</label>
        <select id="fieldSelect" class="form-select"><option value="">Alla fields</option></select>
       </div>
-      <div class="col-6 col-lg-3 col-xxl-2">
-       <label class="form-label small" for="valueFilter">Specifikt värde</label>
-       <input id="valueFilter" class="form-control" type="text" maxlength="500" placeholder="Valfritt exakt värde">
-      </div>
-      <div class="col-6 col-lg-3 col-xxl-1">
-       <label class="form-label small" for="lookbackSelect">Sökfönster</label>
-       <select id="lookbackSelect" class="form-select">
-        <option value="-1d">24 h</option><option value="-7d">7 d</option>
-        <option value="-30d" selected>30 d</option><option value="-90d">90 d</option>
-        <option value="-365d">1 år</option>
-       </select>
-      </div>
-      <div class="col-6 col-lg-3 col-xxl-1">
-       <label class="form-label small" for="limitSelect">Max rader</label>
-       <select id="limitSelect" class="form-select">
-        <option>100</option><option selected>500</option><option>1000</option><option>2500</option><option>5000</option>
-       </select>
-      </div>
+     </div>
+     <div class="filter-group-label mt-3">Dataurval</div>
+     <div class="row g-2 align-items-end filter-group-row">
       <div class="col-6 col-lg-3">
        <label class="form-label small" for="startTime">Från</label>
        <input id="startTime" class="form-control" type="datetime-local" step="1">
@@ -160,8 +147,45 @@
        <label class="form-label small" for="stopTime">Till</label>
        <input id="stopTime" class="form-control" type="datetime-local" step="1">
       </div>
+      <div class="col-6 col-lg-3">
+       <label class="form-label small" for="limitSelect">Max rader</label>
+       <select id="limitSelect" class="form-select">
+        <option>100</option><option selected>500</option><option>1000</option><option>2500</option><option>5000</option>
+       </select>
+      </div>
+      <div class="col-6 col-lg-3">
+       <label class="form-label small" for="lookbackSelect">Listornas tidsfönster</label>
+       <select id="lookbackSelect" class="form-select">
+        <option value="-1d">24 h</option><option value="-7d">7 d</option>
+        <option value="-30d" selected>30 d</option><option value="-90d">90 d</option>
+        <option value="-365d">1 år</option>
+       </select>
+      </div>
      </div>
-     <div class="row g-2 align-items-end mt-1">
+     <div class="time-range-tools mt-3">
+      <div class="time-presets" role="group" aria-label="Snabbval för tidsintervall">
+       <span class="time-tools-label">Visa senaste</span>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="1d">24 h</button>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="7d">7 dagar</button>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="30d">30 dagar</button>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="90d">90 dagar</button>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="1y">1 år</button>
+      </div>
+      <div class="time-shift-controls">
+       <label class="time-tools-label" for="timeShiftUnit">Flytta intervallet</label>
+       <button id="shiftTimeBack" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Flytta intervallet bakåt">−</button>
+       <select id="timeShiftUnit" class="form-select form-select-sm" aria-label="Steg för tidsförflyttning">
+        <option value="day">Dag</option><option value="week">Vecka</option><option value="month">Månad</option><option value="year">År</option>
+       </select>
+       <button id="shiftTimeForward" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Flytta intervallet framåt">+</button>
+      </div>
+     </div>
+     <div class="filter-group-label mt-3">Ytterligare filter</div>
+     <div class="row g-2 align-items-end mt-1 filter-group-row">
+      <div class="col-12 col-lg-3">
+       <label class="form-label small" for="valueFilter">Exakt värde</label>
+       <input id="valueFilter" class="form-control" type="text" maxlength="500" placeholder="Valfritt värde">
+      </div>
       <div class="col-12 col-lg-9">
        <label class="form-label small d-block">Tag-filter <span class="text-body-secondary fw-normal">(nyckel = värde)</span></label>
        <div id="tagFilters" class="d-flex flex-column gap-2"></div>
@@ -175,7 +199,7 @@
        </div>
       </div>
      </div>
-     <div class="form-text mt-2">Tidsintervallet är obligatoriskt och begränsat. Data läses aldrig obegränsat – högst valt antal rader returneras. Sökfönstret styr bara vilka measurements och fields som erbjuds; det begränsar inte vilken data som hämtas.</div>
+     <div class="form-text mt-2">Dataurvalets Från/Till styr vilka datapunkter som hämtas. Listornas tidsfönster styr endast vilka measurements och fields som erbjuds. Högst valt antal rader returneras.</div>
     </div>
    </div>
 
@@ -184,30 +208,6 @@
     <button id="exportJsonBtn" class="btn btn-outline-success btn-sm" type="button">Exportera JSON</button>
     <?php if ($isAdmin): ?><button id="openMigrationBtn" class="btn btn-outline-warning btn-sm" type="button">Bygg om measurement…</button><?php endif; ?>
     <?php if ($isAdmin): ?><button id="openDeleteMeasurementBtn" class="btn btn-outline-danger btn-sm" type="button">Ta bort measurement…</button><?php endif; ?>
-   </div>
-
-   <div class="card shadow-sm mb-3">
-    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-     <span class="fw-semibold">Diagram</span>
-     <div class="d-flex flex-wrap gap-3 align-items-center">
-      <div class="d-flex align-items-center gap-2">
-       <label class="small mb-0" for="chartResolution">Upplösning</label>
-       <select id="chartResolution" class="form-select form-select-sm">
-        <option value="auto">Auto</option><option value="60">1 min</option><option value="300">5 min</option>
-        <option value="900">15 min</option><option value="3600">1 tim</option><option value="21600">6 tim</option><option value="86400">1 dag</option>
-       </select>
-      </div>
-      <div class="form-check form-switch mb-0">
-       <input class="form-check-input" type="checkbox" id="chartNormalize">
-       <label class="form-check-label small" for="chartNormalize">Normalisera (jämför former)</label>
-      </div>
-     </div>
-    </div>
-    <div class="card-body">
-     <div id="chartEmpty" class="text-body-secondary small">Hämta numeriska data för att se tidsserier. Flera fields och taggkombinationer ritas som separata serier.</div>
-     <div id="chartWrap" class="chart-wrap d-none"><canvas id="chartCanvas" aria-label="Tidsseriediagram" role="img"></canvas></div>
-     <div id="chartNote" class="small text-body-secondary mt-2"></div>
-    </div>
    </div>
 
    <div class="card shadow-sm">
@@ -240,6 +240,17 @@
     <div class="card-footer small text-body-secondary">
      En InfluxDB-punkt identifieras av measurement + taggar + tidpunkt. Ett field-värde kan ändras för sig, men radering tar bort hela punkten (alla fields).
     </div>
+   </div>
+
+   <div class="card shadow-sm mb-3">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+     <span class="fw-semibold">Diagram över visade datapunkter</span>
+     <div class="d-flex flex-wrap gap-3 align-items-center">
+      <div class="d-flex align-items-center gap-2"><label class="small mb-0" for="chartResolution">Upplösning</label><select id="chartResolution" class="form-select form-select-sm"><option value="auto">Auto</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option><option value="3600">1 tim</option><option value="21600">6 tim</option><option value="86400">1 dag</option></select></div>
+      <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="chartNormalize"><label class="form-check-label small" for="chartNormalize">Normalisera (jämför former)</label></div>
+     </div>
+    </div>
+    <div class="card-body"><div id="chartEmpty" class="text-body-secondary small">Hämta numeriska data för att se tidsserier. Flera fields och taggkombinationer ritas som separata serier.</div><div id="chartWrap" class="chart-wrap d-none"><canvas id="chartCanvas" aria-label="Tidsseriediagram" role="img"></canvas></div><div id="chartNote" class="small text-body-secondary mt-2"></div></div>
    </div>
   </div>
  </section>
@@ -744,6 +755,7 @@
   <div class="modal-header"><h2 class="modal-title fs-5" id="previewTitle">Förhandsgranskning</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
   <div class="modal-body">
    <p id="previewSummary" class="mb-2"></p>
+   <div id="previewScope" class="preview-scope small mb-3"></div>
    <div id="previewCounts" class="d-flex flex-wrap gap-2 mb-3"></div>
    <div id="previewWarnings"></div>
    <div id="previewErrors"></div>

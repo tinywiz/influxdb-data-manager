@@ -59,7 +59,11 @@
       try {
         data = await res.json();
       } catch (e) {
-        throw new Error(T('Ogiltigt svar från servern (HTTP {status}).', { status: res.status }));
+        var type = res.headers.get('Content-Type') || T('okänd innehållstyp');
+        var hint = res.status >= 500
+          ? T('Servern returnerade en felsida i stället för appens JSON-svar. Felet kan ha uppstått vid PHP-start eller databasåtkomst. Kontrollera PHP-/Apache- eller containerloggen.')
+          : T('Servern returnerade ett tomt eller ogiltigt API-svar. Kontrollera PHP-/Apache- eller containerloggen om problemet fortsätter.');
+        throw new Error(T('Ogiltigt svar från servern (HTTP {status}, {type}). ', { status: res.status, type: type }) + hint);
       }
       if (!res.ok || data.error) throw new Error(data.error || T('Något gick fel.'));
       window.location.reload();
