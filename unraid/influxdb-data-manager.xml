@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>InfluxDB-Data-Manager</Name>
+  <Repository>ghcr.io/tinywiz/influxdb-data-manager:latest</Repository>
+  <Registry>https://github.com/tinywiz/influxdb-data-manager/pkgs/container/influxdb-data-manager</Registry>
+  <Network>bridge</Network>
+  <MyIP></MyIP>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/tinywiz/influxdb-data-manager/issues</Support>
+  <Project>https://github.com/tinywiz/influxdb-data-manager</Project>
+  <Overview>Webbaserad editor och utforskare för InfluxDB 2.x. Kan visa buckets, measurements, fields och datapunkter samt skapa, redigera och radera datapunkter. OBS: radering påverkar hela punkten, inklusive samtliga fields med samma measurement, tags och timestamp.</Overview>
+  <Category>Tools:Utilities</Category>
+  <WebUI>http://[IP]:[PORT:8092]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/tinywiz/influxdb-data-manager/main/unraid/influxdb-data-manager.xml</TemplateURL>
+  <ExtraParams>--restart unless-stopped</ExtraParams>
+  <PostArgs></PostArgs>
+  <CPUset></CPUset>
+  <DateInstalled></DateInstalled>
+  <DonateText></DonateText>
+  <DonateLink></DonateLink>
+  <Requires></Requires>
+  <Config Name="Web UI Port" Target="80" Default="8092" Mode="tcp" Description="Webbgränssnittets port" Type="Port" Display="always" Required="true" Mask="false">8092</Config>
+  <Config Name="Persistent storage" Target="/var/www/html/storage" Default="/mnt/user/appdata/influxdb-data-manager" Mode="rw" Description="Inställningar, SQLite och säkerhetskopior" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/influxdb-data-manager</Config>
+  <Config Name="InfluxDB URL" Target="INFLUX_URL" Default="http://192.168.1.4:8086" Mode="" Description="InfluxDB 2.x URL" Type="Variable" Display="always" Required="true" Mask="false">http://192.168.1.4:8086</Config>
+  <Config Name="InfluxDB Organization" Target="INFLUX_ORG" Default="" Mode="" Description="Organization name or ID" Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="InfluxDB API Token" Target="INFLUX_TOKEN" Default="" Mode="" Description="Token with required bucket read/write permissions" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Timezone" Target="APP_TIMEZONE" Default="Europe/Stockholm" Mode="" Description="Application timezone" Type="Variable" Display="advanced" Required="true" Mask="false">Europe/Stockholm</Config>
+</Container>
