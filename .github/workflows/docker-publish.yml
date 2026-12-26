@@ -51,6 +51,11 @@ jobs:
       - name: Run unit tests
         run: php tests/unit.php
 
+      - name: Show PHP runtime settings
+        run: |
+          php -v | head -1
+          php -r 'echo "opcache.enable_cli=" . var_export(ini_get("opcache.enable_cli"), true) . "\n"; echo "opcache.jit=" . var_export(ini_get("opcache.jit"), true) . "\n"; echo "opcache.jit_buffer_size=" . var_export(ini_get("opcache.jit_buffer_size"), true) . "\n";'
+
       - name: Run integration tests against the mock InfluxDB API
         run: php tests/integration.php
 

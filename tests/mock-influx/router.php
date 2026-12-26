@@ -387,68 +387,31 @@ function mock_handle_query(array $data): never
 
 function mock_unescape(string $s): string
 {
-    $out = '';
-    $n = strlen($s);
-    for ($i = 0; $i < $n; $i++) {
-        $c = $s[$i];
-        if ($c === '\\' && $i + 1 < $n) {
-            $next = $s[++$i];
-            $out .= match ($next) { 'n' => "\n", 'r' => "\r", 't' => "\t", default => $next };
-        } else {
-            $out .= $c;
-        }
-    }
-    return $out;
+    return strtr($s, [
+        '\\\\' => '\\',
+        '\\"' => '"',
+        '\\n' => "\n",
+        '\\r' => "\r",
+        '\\t' => "\t",
+        '\\,' => ',',
+        '\\ ' => ' ',
+        '\\=' => '=',
+    ]);
 }
 
 /** Split on a delimiter unless escaped or inside double quotes. */
 function mock_split(string $s, string $delim): array
 {
-    $out = [];
-    $cur = '';
-    $quoted = false;
-    $n = strlen($s);
-    for ($i = 0; $i < $n; $i++) {
-        $c = $s[$i];
-        if ($c === '\\' && $i + 1 < $n) {
-            $cur .= $c . $s[++$i];
-            continue;
-        }
-        if ($c === '"') {
-            $quoted = !$quoted;
-            $cur .= $c;
-            continue;
-        }
-        if ($c === $delim && !$quoted) {
-            $out[] = $cur;
-            $cur = '';
-            continue;
-        }
-        $cur .= $c;
-    }
-    if ($cur !== '' || $out !== []) {
-        $out[] = $cur;
-    }
-    return $out;
+    $d = preg_quote($delim, '/');
+    $pattern = '/(?:\\\\.|"(?:\\\\.|[^"\\\\])*"|[^' . $d . ',"\\\\])+/';
+    preg_match_all($pattern, $s, $m);
+    return $m[0];
 }
 
 function mock_split_keyval(string $s): array
 {
-    $n = strlen($s);
-    $quoted = false;
-    for ($i = 0; $i < $n; $i++) {
-        $c = $s[$i];
-        if ($c === '\\') {
-            $i++;
-            continue;
-        }
-        if ($c === '"') {
-            $quoted = !$quoted;
-            continue;
-        }
-        if ($c === '=' && !$quoted) {
-            return [substr($s, 0, $i), substr($s, $i + 1)];
-        }
+    if (preg_match('/^((?:\\\\.|"(?:\\\\.|[^"\\\\])*"|[^="\\\\])+)=(.*)$/s', $s, $m)) {
+        return [$m[1], $m[2]];
     }
     throw new RuntimeException('Missing = in line protocol segment: ' . $s);
 }
@@ -456,39 +419,11 @@ function mock_split_keyval(string $s): array
 /** Split line protocol into [measurement+tags, fields, timestamp], respecting escaped spaces. */
 function mock_line_parts(string $line): array
 {
-    $parts = [];
-    $cur = '';
-    $quoted = false;
-    $n = strlen($line);
-    for ($i = 0; $i < $n; $i++) {
-        $c = $line[$i];
-        if ($c === '\\' && $i + 1 < $n) {
-            $cur .= $c . $line[++$i];
-            continue;
-        }
-        if ($c === '"') {
-            $quoted = !$quoted;
-            $cur .= $c;
-            continue;
-        }
-        if ($c === ' ' && !$quoted) {
-            if ($cur !== '') {
-                $parts[] = $cur;
-                $cur = '';
-            }
-            continue;
-        }
-        $cur .= $c;
+    if (!preg_match('/^((?:\\\\.|[^ ])+) (.+) (-?\d+)$/s', $line, $m)) {
+        throw new RuntimeException('Line protocol must have 3 space-separated parts (length ' . strlen($line)
+            . ', hex ' . bin2hex($line) . '): ' . $line);
     }
-    if ($cur !== '') {
-        $parts[] = $cur;
-    }
-    if (count($parts) !== 3) {
-        throw new RuntimeException('Line protocol must have 3 space-separated parts (got ' . count($parts)
-            . ', length ' . strlen($line) . ', hex ' . bin2hex($line)
-            . ', parts ' . json_encode($parts) . ', php ' . PHP_VERSION . '): ' . $line);
-    }
-    return $parts;
+    return [$m[1], $m[2], $m[3]];
 }
 
 function mock_handle_write(array $data): never
