@@ -267,7 +267,9 @@
     document.querySelectorAll('.app-section').forEach(function (s) { s.classList.add('d-none'); });
     ( $('section-' + name) || $('section-explore') ).classList.remove('d-none');
     document.querySelectorAll('#mainTabs [data-section]').forEach(function (b) {
-      b.classList.toggle('active', b.dataset.section === name);
+      const current = b.dataset.section === name;
+      b.classList.toggle('active', current);
+      if (current) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     try { history.replaceState(null, '', '#' + name); } catch (e) { /* ignore */ }
     if (name === 'users' && isAdmin) loadUsers().catch(showError);
@@ -275,6 +277,13 @@
     if (name === 'migration' && isAdmin) enterMigrationSection();
     if (name === 'audit' && isAdmin) loadAudit().catch(showError);
     if (name === 'account') updateAccountInfo();
+    setSidebarOpen(false);
+  }
+
+  function setSidebarOpen(open) {
+    document.body.classList.toggle('app-sidebar-open', !!open);
+    const toggle = $('sidebarToggle');
+    if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
   function updateAccountInfo() {
@@ -330,6 +339,8 @@
     $('resultSummary').textContent = '';
     $('chartWrap').classList.add('d-none');
     $('chartEmpty').classList.remove('d-none');
+    syncImportBucketSelect();
+    refreshRebuildForm();
   }
 
   function showExplore() {
@@ -395,8 +406,39 @@
     await loadMeasurements();
   }
 
+  function syncImportBucketSelect() {
+    const sel = $('importBucketSelect');
+    if (!sel) return;
+    sel.innerHTML = state.buckets.length
+      ? state.buckets.map(function (b) { return '<option value="' + esc(b.name) + '">' + esc(b.name) + '</option>'; }).join('')
+      : '<option value="">' + esc(T('Inga buckets')) + '</option>';
+    if (state.bucket) sel.value = state.bucket;
+  }
+
+  async function setActiveBucket(bucket) {
+    if (!bucket || bucket === state.bucket) return;
+    state.bucket = bucket;
+    state.measurement = null;
+    state.rows = [];
+    state.selected.clear();
+    $('bucketSelect').value = bucket;
+    $('importBucketLabel').textContent = bucket;
+    destroyChart();
+    if (state.table) state.table.clear().draw();
+    updateSelectionUi();
+    try {
+      await withBusy(loadMeasurements, T('Hämtar measurements…'));
+    } catch (e) {
+      showError(e);
+    } finally {
+      syncImportBucketSelect();
+      refreshRebuildForm();
+    }
+  }
+
   async function loadMeasurements(preferredName) {
     const sel = $('measurementSelect');
+    syncImportBucketSelect();
     state.measurements = [];
     state.fields = [];
     state.tagKeys = [];
@@ -1187,6 +1229,10 @@
   // ---------------------------------------------------------------------
 
   function bindImport() {
+    $('importBucketSelect').addEventListener('change', function () {
+      setActiveBucket(this.value || null).catch(showError);
+    });
+    syncImportBucketSelect();
     $('importPreviewBtn').addEventListener('click', async function () {
       const fileInput = $('importFile');
       const textarea = $('importText');
@@ -1201,7 +1247,7 @@
       }
       if (!data.trim()) { notify(T('Välj en fil eller klistra in innehåll.'), 'warning'); return; }
       if (data.length > 5000000) { notify(T('Importen är större än 5 MB.'), 'danger'); return; }
-      if (!state.bucket) { notify(T('Välj en bucket i Utforska först.'), 'warning'); return; }
+      if (!state.bucket) { notify(T('Välj en bucket i listan först.'), 'warning'); return; }
       requestPreview({
         connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
         kind: 'import', format: $('importFormat').value, data: data
@@ -1584,6 +1630,32 @@
     }).join('') || '<tr><td colspan="5" class="text-body-secondary small">' + esc(T('Inga rebuild-jobb ännu.')) + '</td></tr>';
   }
 
+  function renderRebuildSteps(job) {
+    const ids = ['rebuildStepCopy', 'rebuildStepValidate', 'rebuildStepVerified', 'rebuildStepActivated'];
+    const states = ['', '', '', ''];
+    if (job.status === 'running') {
+      if (job.phase === 'copy') states[0] = 'is-active';
+      else { states[0] = 'is-done'; states[1] = 'is-active'; }
+    } else if (job.status === 'verified') {
+      states[0] = 'is-done'; states[1] = 'is-done'; states[2] = 'is-active';
+    } else if (job.status === 'activated') {
+      states[0] = 'is-done'; states[1] = 'is-done'; states[2] = 'is-done'; states[3] = 'is-active';
+    } else if (job.status === 'done') {
+      states.fill('is-done');
+    } else if (job.status === 'failed') {
+      if (job.phase === 'copy') states[0] = 'is-error';
+      else { states[0] = 'is-done'; states[1] = 'is-error'; }
+    }
+    ids.forEach(function (id, index) {
+      const el = $(id);
+      if (!el) return;
+      el.classList.remove('is-done', 'is-active', 'is-error');
+      if (states[index]) el.classList.add(states[index]);
+      if (states[index] === 'is-active') el.setAttribute('aria-current', 'step');
+      else el.removeAttribute('aria-current');
+    });
+  }
+
   function renderRebuildJob(job) {
     if (!isAdmin || !$('rebuildJobDetail')) return;
     if (!job) {
@@ -1594,6 +1666,7 @@
     }
     $('rebuildNoJob').classList.add('d-none');
     $('rebuildJobDetail').classList.remove('d-none');
+    renderRebuildSteps(job);
     const badge = $('rebuildJobStatusBadge');
     badge.className = 'badge ' + (REBUILD_STATUS_CLASSES[job.status] || 'text-bg-secondary');
     badge.textContent = T(REBUILD_STATUS_LABELS[job.status] || job.status);
@@ -1760,24 +1833,8 @@
     if (!isAdmin) return;
     const openBtn = $('openMigrationBtn');
     if (openBtn) openBtn.addEventListener('click', function () { showSection('migration'); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-    $('rebuildBucketSelect').addEventListener('change', async function () {
-      const bucket = this.value;
-      if (!bucket || bucket === state.bucket) return;
-      state.bucket = bucket;
-      state.measurement = null;
-      state.measurements = [];
-      state.rows = [];
-      state.selected.clear();
-      clearTagFilters();
-      destroyChart();
-      if (state.table) state.table.clear().draw();
-      updateSelectionUi();
-      $('bucketSelect').value = bucket;
-      $('importBucketLabel').textContent = bucket;
-      try {
-        await withBusy(function () { return loadMeasurements(); }, T('Hämtar measurements…'));
-      } catch (e) { showError(e); }
-      finally { refreshRebuildForm(); }
+    $('rebuildBucketSelect').addEventListener('change', function () {
+      setActiveBucket(this.value || null).catch(showError);
     });
     $('rebuildMeasurementSelect').addEventListener('change', async function () {
       const measurement = this.value;
@@ -2043,16 +2100,8 @@
         }, T('Uppdaterar…'));
       } catch (e) { showError(e); }
     });
-    $('bucketSelect').addEventListener('change', async function () {
-      state.bucket = this.value || null;
-      $('importBucketLabel').textContent = state.bucket || '–';
-      state.measurement = null;
-      state.rows = [];
-      state.selected.clear();
-      destroyChart();
-      if (state.table) state.table.clear().draw();
-      updateSelectionUi();
-      try { await withBusy(loadMeasurements, T('Hämtar measurements…')); } catch (e) { showError(e); }
+    $('bucketSelect').addEventListener('change', function () {
+      setActiveBucket(this.value || null).catch(showError);
     });
     $('measurementSelect').addEventListener('change', async function () {
       state.measurement = this.value || null;
@@ -2090,8 +2139,29 @@
   }
 
   function bindTabs() {
+    const syncTopbarHeight = function () {
+      if ($('appTopbar')) document.documentElement.style.setProperty('--idm-topbar-height', $('appTopbar').offsetHeight + 'px');
+    };
+    syncTopbarHeight();
+    window.addEventListener('resize', syncTopbarHeight);
+    $('sidebarToggle').addEventListener('click', function () {
+      setSidebarOpen(!document.body.classList.contains('app-sidebar-open'));
+    });
+    $('sidebarBackdrop').addEventListener('click', function () { setSidebarOpen(false); });
+    $('sidebarClose').addEventListener('click', function () { setSidebarOpen(false); });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && document.body.classList.contains('app-sidebar-open')) setSidebarOpen(false);
+    });
+    $('brandHome').addEventListener('click', function (ev) {
+      ev.preventDefault();
+      showSection('explore');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
     document.querySelectorAll('#mainTabs [data-section]').forEach(function (btn) {
-      btn.addEventListener('click', function () { showSection(btn.dataset.section); });
+      btn.addEventListener('click', function () {
+        showSection(btn.dataset.section);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
     });
   }
 

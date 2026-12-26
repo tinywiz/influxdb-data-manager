@@ -15,51 +15,108 @@
 <link href="assets/app.css" rel="stylesheet">
 </head>
 <body data-user-id="<?= (int)$user['id'] ?>" data-role="<?= h($user['role']) ?>" data-username="<?= h($user['username']) ?>" data-can-edit="<?= $canEdit ? '1' : '0' ?>" data-is-admin="<?= $isAdmin ? '1' : '0' ?>">
-<nav class="navbar navbar-expand-lg bg-body-tertiary border-bottom sticky-top">
- <div class="container-fluid">
-  <a class="navbar-brand mb-0 h1" href="#">InfluxDB <span class="text-primary">Data Manager</span></a>
-  <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Meny">
-   <span class="navbar-toggler-icon"></span>
+<a class="skip-link" href="#mainContent">Hoppa till innehållet</a>
+<header class="app-topbar sticky-top" id="appTopbar">
+ <div class="container-fluid app-topbar-inner">
+  <button id="sidebarToggle" class="btn btn-icon app-menu-toggle" type="button" aria-label="Öppna meny" aria-controls="appSidebar" aria-expanded="false">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
   </button>
-  <div class="collapse navbar-collapse" id="mainNav">
-   <div class="d-flex flex-wrap gap-2 align-items-center ms-lg-auto mt-2 mt-lg-0">
-    <div class="nav-field">
-     <label class="visually-hidden" for="connectionSelect">Aktiv anslutning</label>
-     <select id="connectionSelect" class="form-select form-select-sm connection-select" aria-label="Aktiv anslutning"></select>
-    </div>
-    <div class="nav-field">
-     <label class="visually-hidden" for="orgSelect">Organisation</label>
-     <select id="orgSelect" class="form-select form-select-sm org-select" aria-label="Organisation"></select>
-    </div>
-    <?= locale_switch_links() ?>
-    <button id="themeToggle" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Växla ljust och mörkt tema">Växla tema</button>
-    <span class="badge text-bg-secondary" id="userBadge"><?= h($user['username']) ?> · <?= h($user['role']) ?></span>
-    <button id="logoutBtn" class="btn btn-sm btn-outline-danger" type="button">Logga ut</button>
+  <a class="app-brand" id="brandHome" href="#explore" aria-label="InfluxDB Data Manager – startsida">
+   <img src="assets/icon.svg" width="34" height="34" alt="">
+   <span>InfluxDB <span class="app-brand-accent">Data Manager</span></span>
+  </a>
+  <div class="app-context">
+   <div class="app-context-field">
+    <label for="connectionSelect">Aktiv anslutning</label>
+    <select id="connectionSelect" class="form-select form-select-sm connection-select"></select>
+   </div>
+   <div class="app-context-field">
+    <label for="orgSelect">Organisation</label>
+    <select id="orgSelect" class="form-select form-select-sm org-select"></select>
    </div>
   </div>
+  <div class="app-topbar-actions">
+   <?= locale_switch_links() ?>
+   <button id="themeToggle" class="btn btn-sm btn-outline-secondary app-theme-toggle" type="button" aria-label="Växla ljust och mörkt tema">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>
+    <span class="d-none d-xl-inline">Växla tema</span>
+   </button>
+   <span class="badge text-bg-secondary app-user-badge" id="userBadge"><?= h($user['username']) ?> · <?= h($user['role']) ?></span>
+   <button id="logoutBtn" class="btn btn-sm btn-outline-danger" type="button">Logga ut</button>
+  </div>
  </div>
-</nav>
+</header>
 
-<main class="container-fluid py-3 py-lg-4">
+<div class="app-shell container-fluid">
+ <aside class="app-sidebar" id="appSidebar" aria-label="Huvudmeny">
+  <button type="button" class="btn-close app-sidebar-close" id="sidebarClose" aria-label="Stäng meny"></button>
+  <div class="app-sidebar-heading">
+   <span class="app-sidebar-eyebrow">Meny</span>
+   <span class="app-sidebar-hint">Välj ett arbetsområde</span>
+  </div>
+  <nav id="mainTabs" class="app-nav" aria-label="Huvudnavigering">
+   <div class="app-nav-group">
+    <div class="app-nav-label">Data</div>
+    <button class="app-nav-link active" type="button" data-section="explore" aria-current="page">
+     <svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+     <span class="app-nav-copy"><span class="app-nav-title">Utforska data</span><span class="app-nav-desc">Sök, filtrera och redigera data</span></span>
+    </button>
+    <button class="app-nav-link" type="button" data-section="import">
+     <svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+     <span class="app-nav-copy"><span class="app-nav-title">Importera data</span><span class="app-nav-desc">Läs in CSV eller JSON</span></span>
+    </button>
+   </div>
+   <?php if ($isAdmin): ?>
+   <div class="app-nav-group">
+    <div class="app-nav-label">Mätningar</div>
+    <button class="app-nav-link" type="button" data-section="migration">
+     <svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h14M14 3l4 4-4 4M20 17H6M10 13l-4 4 4 4"/></svg>
+     <span class="app-nav-copy"><span class="app-nav-title">Mätningsverktyg</span><span class="app-nav-desc">Bygg om, byt namn eller radera</span></span>
+    </button>
+   </div>
+   <div class="app-nav-group">
+    <div class="app-nav-label">Administration</div>
+    <button class="app-nav-link" type="button" data-section="connections">
+     <svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></svg>
+     <span class="app-nav-copy"><span class="app-nav-title">Anslutningar</span><span class="app-nav-desc">InfluxDB-servrar och token</span></span>
+    </button>
+    <button class="app-nav-link" type="button" data-section="users">
+     <svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.7M22 21a7 7 0 0 0-4-6.3"/></svg>
+     <span class="app-nav-copy"><span class="app-nav-title">Användare &amp; roller</span><span class="app-nav-desc">Konton och behörigheter</span></span>
+    </button>
+    <button class="app-nav-link" type="button" data-section="backup">
+     <svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg>
+     <span class="app-nav-copy"><span class="app-nav-title">Säkerhetskopiering</span><span class="app-nav-desc">Exportera och återställ</span></span>
+    </button>
+    <button class="app-nav-link" type="button" data-section="audit">
+     <svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2"/></svg>
+     <span class="app-nav-copy"><span class="app-nav-title">Aktivitetslogg</span><span class="app-nav-desc">Se vilka ändringar som gjorts</span></span>
+    </button>
+   </div>
+   <?php endif; ?>
+   <div class="app-nav-group">
+    <div class="app-nav-label">Konto</div>
+    <button class="app-nav-link" type="button" data-section="account">
+     <svg class="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+     <span class="app-nav-copy"><span class="app-nav-title">Mitt konto</span><span class="app-nav-desc">Lösenord och kontoinformation</span></span>
+    </button>
+   </div>
+  </nav>
+  <p class="app-sidebar-note">Anslutning och organisation väljs i sidhuvudet. Inställningarna gäller alla sidor.</p>
+ </aside>
+ <button type="button" class="app-sidebar-backdrop" id="sidebarBackdrop" tabindex="-1" aria-label="Stäng meny"></button>
+ <main class="app-main" id="mainContent">
  <div id="noConnection" class="alert alert-warning d-none" role="alert">
   <strong>Ingen InfluxDB-anslutning är konfigurerad.</strong>
   <span id="noConnectionText"></span>
  </div>
 
- <ul class="nav nav-pills app-tabs mb-3" id="mainTabs" role="tablist">
-  <li class="nav-item"><button class="nav-link active" type="button" data-section="explore">Utforska</button></li>
-  <li class="nav-item"><button class="nav-link" type="button" data-section="import">Importera</button></li>
-  <?php if ($isAdmin): ?>
-  <li class="nav-item"><button class="nav-link" type="button" data-section="migration">Migrering</button></li>
-  <li class="nav-item"><button class="nav-link" type="button" data-section="connections">Anslutningar</button></li>
-  <li class="nav-item"><button class="nav-link" type="button" data-section="users">Användare</button></li>
-  <li class="nav-item"><button class="nav-link" type="button" data-section="backup">Backup</button></li>
-  <li class="nav-item"><button class="nav-link" type="button" data-section="audit">Aktivitet</button></li>
-  <?php endif; ?>
-  <li class="nav-item"><button class="nav-link" type="button" data-section="account">Konto</button></li>
- </ul>
-
  <section class="app-section" id="section-explore">
+ <header class="page-heading">
+  <div class="page-kicker">Data</div>
+  <h1 class="page-title">Utforska data</h1>
+  <p class="page-lead">Välj bucket, measurement och tidsperiod för att hitta data. Markera rader för att redigera värden, ändra tid, flytta, kopiera eller radera.</p>
+ </header>
   <div id="exploreBody">
    <div class="card shadow-sm mb-3">
     <div class="card-header fw-semibold">Filtrera data</div>
@@ -82,7 +139,7 @@
        <input id="valueFilter" class="form-control" type="text" maxlength="500" placeholder="Valfritt exakt värde">
       </div>
       <div class="col-6 col-lg-3 col-xxl-1">
-       <label class="form-label small" for="lookbackSelect">Metadata</label>
+       <label class="form-label small" for="lookbackSelect">Sökfönster</label>
        <select id="lookbackSelect" class="form-select">
         <option value="-1d">24 h</option><option value="-7d">7 d</option>
         <option value="-30d" selected>30 d</option><option value="-90d">90 d</option>
@@ -118,7 +175,7 @@
        </div>
       </div>
      </div>
-     <div class="form-text mt-2">Tidsintervallet är obligatoriskt och begränsat. Data läses aldrig obegränsat – högst valt antal rader returneras. Standard är senaste 24 timmarna.</div>
+     <div class="form-text mt-2">Tidsintervallet är obligatoriskt och begränsat. Data läses aldrig obegränsat – högst valt antal rader returneras. Sökfönstret styr bara vilka measurements och fields som erbjuds; det begränsar inte vilken data som hämtas.</div>
     </div>
    </div>
 
@@ -189,66 +246,125 @@
 
  <?php if ($isAdmin): ?>
  <section class="app-section d-none" id="section-migration">
-  <div class="alert alert-warning small">
-   <strong>Viktigt – stoppa datainsamlingen innan du börjar.</strong> En staging-measurement skapas i samma bucket med samma taggar, tidsstämplar och alla fields.
-   Ett valt field konverteras till en ny datatyp. Käll-measurementen ändras inte förrän du uttryckligen tar bort den efter verifiering.
-   Stäng av datainsamling och andra skrivare mot källan under tiden; annars kan den gamla measurementen återskapas eller valideringen misslyckas. Kräver administratörsroll.
-  </div>
-  <div class="row g-3">
-   <div class="col-xl-4">
+  <header class="page-heading">
+   <div class="page-kicker">Mätningar</div>
+   <h1 class="page-title">Mätningsverktyg</h1>
+   <p class="page-lead">Skapa en säker staging-measurement när du vill byta datatyp eller namn. Du kan också ta bort en hel measurement. Inget i källan ändras förrän du bekräftar.</p>
+  </header>
+
+  <div class="row g-4 align-items-start">
+   <div class="col-xl-5">
     <div class="card shadow-sm">
-     <div class="card-header fw-semibold">Ny staging-ombyggnad</div>
+     <div class="card-body p-4">
+      <div class="build-step">
+       <div class="step-heading">
+        <span class="step-number">1</span>
+        <div>
+         <h2 class="h6 mb-1">Välj källa</h2>
+         <p class="step-description">Välj den measurement som ska byggas om eller raderas.</p>
+        </div>
+       </div>
+       <div class="row g-2">
+        <div class="col-sm-6">
+         <label class="form-label" for="rebuildBucketSelect">Bucket</label>
+         <select id="rebuildBucketSelect" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-sm-6">
+         <label class="form-label" for="rebuildMeasurementSelect">Measurement</label>
+         <select id="rebuildMeasurementSelect" class="form-select form-select-sm"></select>
+        </div>
+       </div>
+       <div class="form-text mt-2">Anslutning och organisation väljs i sidhuvudet. Aktiv källa: <strong id="rebuildSourceLabel">–</strong></div>
+      </div>
+
+      <hr class="my-4">
+
+      <div class="build-step">
+       <div class="step-heading">
+        <span class="step-number">2</span>
+        <div>
+         <h2 class="h6 mb-1">Konfigurera jobbet</h2>
+         <p class="step-description">Namnge staging-measurementen och välj vilka fields som ska byta datatyp.</p>
+        </div>
+       </div>
+       <div class="mb-3">
+        <label class="form-label" for="rebuildStaging">Staging-measurement</label>
+        <input id="rebuildStaging" class="form-control" maxlength="255" autocomplete="off">
+        <div class="form-text">En ny, tom measurement i samma bucket. Namnet måste vara ledigt.</div>
+       </div>
+       <div class="mb-3">
+        <div class="form-label">Datatyper att ändra <span class="text-body-secondary fw-normal">(valfritt)</span></div>
+        <div id="rebuildConversions" class="vstack gap-2"></div>
+        <button id="rebuildAddConversionBtn" class="btn btn-sm btn-outline-secondary mt-2" type="button">+ Lägg till field-konvertering</button>
+        <datalist id="rebuildFieldList"></datalist>
+        <div class="form-text">Ett field per rad. Lämna listan tom för att kopiera alla fields oförändrade – till exempel för att återanvända ett measurementnamn.</div>
+       </div>
+       <div class="mb-0">
+        <label class="form-label" for="rebuildWindow">Tidsfönster per steg</label>
+        <select id="rebuildWindow" class="form-select">
+         <option value="86400">1 dag</option><option value="604800" selected>7 dagar</option><option value="2592000">30 dagar</option>
+        </select>
+        <div class="form-text">Mindre fönster ger kortare steg. Alla tider för mätningen täcks av jobbet.</div>
+       </div>
+      </div>
+
+      <hr class="my-4">
+
+      <div class="build-step">
+       <div class="step-heading">
+        <span class="step-number">3</span>
+        <div>
+         <h2 class="h6 mb-1">Kontrollera innan du startar</h2>
+         <p class="step-description">Bekräfta att datainsamlingen är stoppad. Inget skrivs över i källan under det här steget.</p>
+        </div>
+       </div>
+       <div class="alert alert-warning small migration-reminder mb-3">
+        <strong>Stoppa datainsamlingen först.</strong> Stäng av datainsamling och andra skrivare mot measurementen. En skrivare som är igång kan återskapa den gamla measurementen även efter att den har tagits bort – och då stämmer inte valideringen.
+       </div>
+       <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="rebuildSourceStopped">
+        <label class="form-check-label small" for="rebuildSourceStopped">Jag har stoppat datainsamlingen mot den här measurementen tills ombyggnaden är klar.</label>
+       </div>
+       <button id="rebuildStartBtn" class="btn btn-warning w-100" type="button" disabled>Starta staging-ombyggnad</button>
+       <div class="form-text mt-2">Alla fields kopieras. Värden som inte kan konverteras stoppar jobbet och rapporteras. Inget skrivs över förrän du aktiverar den verifierade staging-measurementen.</div>
+      </div>
+     </div>
+    </div>
+
+    <div class="card shadow-sm danger-zone mt-3">
      <div class="card-body">
-      <div class="row g-2 mb-2">
-       <div class="col-6">
-        <label class="form-label" for="rebuildBucketSelect">Bucket</label>
-        <select id="rebuildBucketSelect" class="form-select form-select-sm"></select>
-       </div>
-       <div class="col-6">
-        <label class="form-label" for="rebuildMeasurementSelect">Measurement</label>
-        <select id="rebuildMeasurementSelect" class="form-select form-select-sm"></select>
-       </div>
-      </div>
-      <div class="form-text mb-2">Anslutning och organisation väljs i sidhuvudet. Aktiv källa: <strong id="rebuildSourceLabel">–</strong></div>
-      <button id="rebuildDeleteMeasurementBtn" class="btn btn-sm btn-outline-danger w-100 mb-2" type="button">Ta bort measurement…</button>
-      <div class="mb-2">
-       <label class="form-label" for="rebuildStaging">Staging-measurement</label>
-       <input id="rebuildStaging" class="form-control" maxlength="255" autocomplete="off">
-       <div class="form-text">Nytt namn i samma bucket. Måste vara tomt på data.</div>
-      </div>
-      <div class="mb-2">
-       <div class="form-label">Field-konverteringar <span class="text-body-secondary fw-normal">(valfritt)</span></div>
-       <div id="rebuildConversions" class="vstack gap-2"></div>
-       <button id="rebuildAddConversionBtn" class="btn btn-sm btn-outline-secondary mt-2" type="button">+ Lägg till field-konvertering</button>
-       <datalist id="rebuildFieldList"></datalist>
-       <div class="form-text">Ett field per rad. Lämna listan tom för att kopiera alla fields oförändrade – till exempel för att återanvända ett measurementnamn.</div>
-      </div>
-      <div class="mb-3">
-       <label class="form-label" for="rebuildWindow">Tidsfönster per steg</label>
-       <select id="rebuildWindow" class="form-select">
-        <option value="86400">1 dag</option><option value="604800" selected>7 dagar</option><option value="2592000">30 dagar</option>
-       </select>
-       <div class="form-text">Mindre fönster ger kortare steg. Alla tider för mätningen täcks av jobbet.</div>
-      </div>
-      <div class="form-check mb-2">
-       <input class="form-check-input" type="checkbox" id="rebuildSourceStopped">
-       <label class="form-check-label small" for="rebuildSourceStopped">Jag har stoppat datainsamlingen mot den här measurementen tills ombyggnaden är klar.</label>
-      </div>
-      <button id="rebuildStartBtn" class="btn btn-warning w-100" type="button" disabled>Starta staging-ombyggnad</button>
-      <div class="form-text mt-2">Alla fields kopieras. Värden som inte kan konverteras stoppar jobbet och rapporteras. Inget skrivs över förrän du aktiverar den verifierade staging-measurementen.</div>
+      <h2 class="h6 mb-1">Radera en measurement</h2>
+      <p class="small text-body-secondary mb-2">Tar bort alla datapunkter i measurementen ovan. Åtgärden kan inte ångras. Stoppa datainsamlingen först – en aktiv skrivare återskapar measurementen.</p>
+      <button id="rebuildDeleteMeasurementBtn" class="btn btn-sm btn-outline-danger" type="button">Ta bort measurement…</button>
      </div>
     </div>
    </div>
-   <div class="col-xl-8">
+
+   <div class="col-xl-7">
     <div class="card shadow-sm mb-3">
      <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <span class="fw-semibold">Aktuellt rebuild-jobb</span>
+      <div>
+       <div class="card-kicker">Följ arbetet</div>
+       <h2 class="h5 mb-0">Aktuellt jobb</h2>
+      </div>
       <span id="rebuildJobStatusBadge" class="badge text-bg-secondary d-none"></span>
      </div>
-     <div class="card-body">
-      <div id="rebuildNoJob" class="text-body-secondary small">Inget jobb valt. Starta en ny ombyggnad eller välj ett jobb i listan.</div>
+     <div class="card-body p-4">
+      <div id="rebuildNoJob" class="empty-state">
+       <div class="empty-state-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M4 7h14M14 3l4 4-4 4M20 17H6M10 13l-4 4 4 4"/></svg>
+       </div>
+       <h3 class="h6 mb-1">Inget jobb valt</h3>
+       <p class="small text-body-secondary mb-0">Fyll i stegen till vänster och starta ett nytt jobb. Du kan också välja ett tidigare jobb i listan nedan.</p>
+      </div>
       <div id="rebuildJobDetail" class="d-none">
-       <h3 id="rebuildJobTitle" class="h6 mb-2"></h3>
+       <h3 id="rebuildJobTitle" class="h5 mb-3"></h3>
+       <ol class="rebuild-steps" id="rebuildSteps" aria-label="Migreringens steg">
+        <li id="rebuildStepCopy"><span class="rebuild-step-dot">1</span><span>Kopiera</span></li>
+        <li id="rebuildStepValidate"><span class="rebuild-step-dot">2</span><span>Validera</span></li>
+        <li id="rebuildStepVerified"><span class="rebuild-step-dot">3</span><span>Verifierad</span></li>
+        <li id="rebuildStepActivated"><span class="rebuild-step-dot">4</span><span>Aktiverad</span></li>
+       </ol>
        <div class="progress" role="progressbar" aria-label="Rebuild-förlopp" aria-valuemin="0" aria-valuemax="100">
         <div id="rebuildProgressBar" class="progress-bar" style="width:0%"></div>
        </div>
@@ -267,14 +383,18 @@
       </div>
      </div>
     </div>
+
     <div class="card shadow-sm">
-     <div class="card-header d-flex justify-content-between align-items-center">
-      <span class="fw-semibold">Senaste rebuild-jobb</span>
+     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+       <div class="card-kicker">Historik</div>
+       <h2 class="h5 mb-0">Tidigare jobb</h2>
+      </div>
       <button id="rebuildRefreshJobsBtn" class="btn btn-sm btn-outline-secondary" type="button">Uppdatera</button>
      </div>
      <div class="table-responsive">
       <table class="table table-sm align-middle mb-0">
-       <thead><tr><th>Skapad</th><th>Källa → staging</th><th>Field → typ</th><th>Status</th><th></th></tr></thead>
+       <thead><tr><th>Skapad</th><th>Källa → staging</th><th>Konverteringar</th><th>Status</th><th><span class="visually-hidden">Åtgärd</span></th></tr></thead>
        <tbody id="rebuildJobsBody"></tbody>
       </table>
      </div>
@@ -285,31 +405,40 @@
  <?php endif; ?>
 
  <section class="app-section d-none" id="section-import">
+  <header class="page-heading">
+   <div class="page-kicker">Data</div>
+   <h1 class="page-title">Importera data</h1>
+   <p class="page-lead">Läs in CSV eller JSON i en bucket. Du kan välja bucket här; kontrollera alltid förhandsvisningen innan data skrivs.</p>
+  </header>
   <div class="card shadow-sm mx-auto section-narrow">
-   <div class="card-header fw-semibold">Importera data</div>
-   <div class="card-body">
-    <p class="text-body-secondary">Importen skriver till bucketen <strong id="importBucketLabel">–</strong> i den aktiva anslutningen. Byt bucket i vyn <em>Utforska</em> om du vill importera någon annanstans.</p>
+   <div class="card-body p-4">
     <?php if (!$canEdit): ?><div class="alert alert-info">Din roll är skrivskyddad. Du kan inte importera data.</div><?php endif; ?>
-    <div class="row g-3">
-     <div class="col-md-4">
+    <div class="row g-3 align-items-end">
+     <div class="col-md-5">
+      <label class="form-label" for="importBucketSelect">Bucket</label>
+      <select id="importBucketSelect" class="form-select"></select>
+      <div class="form-text">Importen skriver till <strong id="importBucketLabel">–</strong> i den aktiva anslutningen.</div>
+     </div>
+     <div class="col-md-3">
       <label class="form-label" for="importFormat">Format</label>
       <select id="importFormat" class="form-select"><option value="csv">CSV</option><option value="json">JSON</option></select>
      </div>
-     <div class="col-md-8">
+     <div class="col-md-4">
       <label class="form-label" for="importFile">Fil (max 5 MB)</label>
       <input class="form-control" type="file" id="importFile" accept=".csv,.json,text/csv,application/json">
      </div>
-     <div class="col-12">
-      <label class="form-label" for="importText">…eller klistra in innehållet</label>
-      <textarea id="importText" class="form-control font-monospace" rows="8" spellcheck="false" placeholder="time,measurement,field,value,type,tags"></textarea>
-     </div>
-     <div class="col-12 d-flex justify-content-end">
-      <button id="importPreviewBtn" class="btn btn-primary" type="button" <?= $canEdit ? '' : 'disabled' ?>>Förhandsgranska import</button>
-     </div>
     </div>
-    <details class="mt-4">
+    <div class="mt-3">
+     <label class="form-label" for="importText">…eller klistra in innehållet</label>
+     <textarea id="importText" class="form-control font-monospace" rows="10" spellcheck="false" placeholder="time,measurement,field,value,type,tags"></textarea>
+    </div>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+     <div class="form-text">Inget skrivs förrän du har granskat och godkänt förhandsvisningen.</div>
+     <button id="importPreviewBtn" class="btn btn-primary" type="button" <?= $canEdit ? '' : 'disabled' ?>>Förhandsgranska import</button>
+    </div>
+    <details class="help-details mt-4">
      <summary>Formatbeskrivning och exempel</summary>
-     <div class="small mt-2">
+     <div class="small mt-3">
       <p><strong>CSV</strong> har rubrikkolumnerna <code>time,measurement,field,value,type,tags</code>. <code>type</code> kan utelämnas (gissas då), och <code>tags</code> är ett JSON-objekt. Extra kolumner tolkas som taggar. Tiden ska vara RFC3339 med tidszon, till exempel <code>2026-01-31T12:00:00Z</code>. <code>value</code> skrivs utan citattecken enligt CSV-reglerna.</p>
       <pre class="small">time,measurement,field,value,type,tags
 2026-01-31T12:00:00Z,huset,temperatur,21.5,float,"{""rum"":""kök""}"
@@ -326,6 +455,11 @@
 
  <?php if ($isAdmin): ?>
  <section class="app-section d-none" id="section-connections">
+ <header class="page-heading">
+  <div class="page-kicker">Administration</div>
+  <h1 class="page-title">Anslutningar</h1>
+  <p class="page-lead">Här hanterar du InfluxDB-servrarna som appen använder. Varje anslutning har en URL, en organisation och en API-token.</p>
+ </header>
   <div class="row g-3">
    <div class="col-xl-7">
     <div class="card shadow-sm">
@@ -365,6 +499,11 @@
  </section>
 
  <section class="app-section d-none" id="section-users">
+ <header class="page-heading">
+  <div class="page-kicker">Administration</div>
+  <h1 class="page-title">Användare & roller</h1>
+  <p class="page-lead">Skapa konton och bestäm vad varje användare får göra. Rollerna styr vem som kan läsa, redigera eller administrera.</p>
+ </header>
   <div class="card shadow-sm">
    <div class="card-header d-flex justify-content-between align-items-center">
     <span class="fw-semibold">Användare</span>
@@ -381,6 +520,11 @@
  </section>
 
  <section class="app-section d-none" id="section-backup">
+ <header class="page-heading">
+  <div class="page-kicker">Administration</div>
+  <h1 class="page-title">Säkerhetskopiering</h1>
+  <p class="page-lead">Spara användare, anslutningar och inställningar i en krypterad fil, eller återställ en tidigare kopia. Tidsdata ingår inte.</p>
+ </header>
   <div class="row g-3">
    <div class="col-lg-6">
     <div class="card shadow-sm h-100">
@@ -415,6 +559,11 @@
  </section>
 
  <section class="app-section d-none" id="section-audit">
+ <header class="page-heading">
+  <div class="page-kicker">Administration</div>
+  <h1 class="page-title">Aktivitetslogg</h1>
+  <p class="page-lead">Här loggas ändringar, inloggningar och administrativa åtgärder. Använd listan för att se vem som gjorde vad och när.</p>
+ </header>
   <div class="card shadow-sm">
    <div class="card-header d-flex justify-content-between align-items-center">
     <span class="fw-semibold">Aktivitetslogg <span id="auditTotal" class="text-body-secondary small fw-normal"></span></span>
@@ -431,6 +580,11 @@
  <?php endif; ?>
 
  <section class="app-section d-none" id="section-account">
+ <header class="page-heading">
+  <div class="page-kicker">Konto</div>
+  <h1 class="page-title">Mitt konto</h1>
+  <p class="page-lead">Se din roll och byt lösenord. Språk och färgtema ändras i sidhuvudet.</p>
+ </header>
   <div class="row g-3">
    <div class="col-lg-5">
     <div class="card shadow-sm h-100">
@@ -460,10 +614,13 @@
   </div>
  </section>
 </main>
+</div>
 
-<footer class="container-fluid pb-4 small text-body-secondary d-flex justify-content-between">
+<footer class="app-footer small text-body-secondary">
+ <div class="container-fluid d-flex flex-wrap justify-content-between gap-2">
  <span>InfluxDB Data Manager <?= h($version) ?></span>
  <span>Lokal administrationsapp · skydda med HTTPS bakom reverse proxy</span>
+ </div>
 </footer>
 
 <?php if ($canEdit): ?>

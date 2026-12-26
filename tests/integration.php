@@ -241,7 +241,7 @@ TestRunner::test('Fresh install shows setup; setup is CSRF-protected and logs in
     t_same(false, $s['authenticated']);
     t_same(true, $s['setup_required']);
     t_same($app->csrf, $s['csrf']);
-    t_same('1.4.0', $s['version']);
+    t_same('1.5.0', $s['version']);
 
     jassert($app->postJson('setup', ['username' => 'admin', 'password' => $S->password], false), 403);
     t_same(0, (int)(new PDO('sqlite:' . $S->tmp . '/appdata/app.sqlite'))->query('SELECT COUNT(*) FROM users')->fetchColumn());
@@ -337,13 +337,17 @@ TestRunner::test('English localization: switch, translated UI/API and persisted 
 
     $html = $en->get('/index.php')['body'];
     t_contains('<html lang="en">', $html);
-    foreach (['Explore', 'Import', 'Migration', 'Connections', 'Users', 'Activity', 'Account', 'Filter data', 'Load data'] as $word) {
-        t_contains($word, $html);
+    $htmlText = html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    foreach (['Explore data', 'Import data', 'Measurement tools', 'Connections', 'Users & roles', 'Backup & restore', 'Activity log', 'My account', 'Filter data', 'Load data'] as $word) {
+        t_contains($word, $htmlText);
     }
-    foreach (['Utforska', 'Anslutningar', 'Användare', 'Aktivitet', 'Konto', 'Filtrera data', 'Hämta data'] as $swedish) {
-        t_not_contains($swedish, $html);
+    foreach (['Utforska data', 'Importera data', 'Mätningsverktyg', 'Användare & roller', 'Säkerhetskopiering', 'Aktivitetslogg', 'Mitt konto', 'Filtrera data', 'Hämta data'] as $swedish) {
+        t_not_contains($swedish, $htmlText);
     }
-    foreach (['rebuildBucketSelect', 'rebuildMeasurementSelect', 'rebuildDeleteMeasurementBtn'] as $control) {
+    foreach (['Search, filter and edit data', 'Rebuild, rename or delete', 'InfluxDB servers and tokens'] as $menuDescription) {
+        t_contains($menuDescription, $htmlText);
+    }
+    foreach (['rebuildBucketSelect', 'rebuildMeasurementSelect', 'rebuildDeleteMeasurementBtn', 'importBucketSelect'] as $control) {
         t_contains('id="' . $control . '"', $html);
     }
     t_contains('Connection and organization are selected in the header. Active source:', $html);

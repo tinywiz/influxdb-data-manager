@@ -3,6 +3,41 @@
 All notable changes to InfluxDB Data Manager are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] – 2026-12-26
+
+### Changed
+
+- **New application shell and task navigation.** The flat tab strip is replaced
+  by a grouped sidebar: Data, Measurements, Administration and Account. Every
+  menu entry has a one-line description, the active page is highlighted and
+  marked with `aria-current`, and the menu becomes an off-canvas drawer with
+  close button/backdrop/Escape handling on small screens.
+- **Every page explains itself.** Each area now starts with a category label,
+  a clear page title and a short lead describing what the page is for and how
+  it is used. The top bar shows visible labels for the active connection and
+  organization, with language, theme and session controls grouped separately.
+- **Measurement tools is now a numbered workflow.** The old dense form is
+  split into *1 Välj källa*, *2 Konfigurera jobbet* and *3 Kontrollera innan
+  du startar*, with step descriptions, a focused safety reminder, an empty-job
+  state, a four-step job tracker (kopiera, validera, verifierad, aktiverad), a
+  history section and a separate danger zone for deleting a measurement.
+  The admin page name is **Mätningsverktyg** / **Measurement tools**.
+- **Import chooses its own bucket.** The import form now has a bucket
+  selector and target hint, so importing no longer requires changing the
+  bucket in Utforska first. Explore's "Metadata" selector is renamed
+  "Sökfönster" and its help text explains that it only controls which
+  measurements and fields are listed.
+- **Clearer controls.** New helper copy explains preview-before-write,
+  destructive actions, import targets and the search window. Added skip link
+  and visible focus styles.
+
+### Technical
+
+- Refactored bucket switching into a shared helper for Utforska, Import and
+  Measurement tools. No API or database schema changes from 1.4.0.
+- Browser smoke coverage checks the new navigation labels, Import bucket
+  chooser, responsive sidebar toggle and all previous migration flows.
+
 ## [1.4.0] – 2026-12-26
 
 ### Added
@@ -234,6 +269,7 @@ preview with a hardened, installable and testable administration tool.
 - Browser UI has no full automated browser test in CI; the HTTP API, core PHP
   logic and real Docker start/restart are covered by automated tests.
 
+[1.5.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.5.0
 [1.4.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.4.0
 [1.3.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.3.0
 [1.2.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.2.0

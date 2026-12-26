@@ -5,7 +5,7 @@ time-series data, correct values safely, move or copy points, import/export
 CSV/JSON and keep an audit trail – with authentication, roles and encrypted
 credential storage.
 
-Version 1.4.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
+Version 1.5.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
 
 > This tool can change and delete production data. Every mutation is shown as a
 > server-side preview before it can be applied. Read
@@ -29,6 +29,10 @@ Version 1.4.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · 
   buckets, delete whole points, import CSV/JSON. A preview contains counts,
   before/after values, destination identities, warnings and blocking errors.
   Previews are stored server-side, expire after 15 minutes and are single-use.
+- **Task-oriented navigation**: the sidebar groups pages under Data,
+  Measurements, Administration and Account, with a plain-language description
+  under every entry. Each page opens with its purpose and a short explanation
+  of how to use it. On small screens the same menu opens as a drawer.
 - **Guarded measurement rebuild** (admin): copy one whole measurement into a
   staging measurement in the same bucket while converting one or **several
   fields** to chosen data types in the same job. An empty conversion list
@@ -36,7 +40,7 @@ Version 1.4.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · 
   bounded time windows, validated by per-field counts and a SHA-256 checksum,
   then explicitly activated. The old measurement is only removed after a
   typed-name confirmation. Bucket and measurement are selected directly in
-  the Migration tab; a prior selection in Utforska is not needed.
+  the Measurement tools tab; a prior selection in Utforska is not needed.
 - **Delete measurement** (admin): delete all points in one measurement with a
   typed-name confirmation and an explicit reminder to stop data collection
   first. If a writer keeps sending data, the measurement is recreated.
@@ -130,8 +134,8 @@ docker run -d --name influxdb-data-manager --restart unless-stopped \
   ghcr.io/tinywiz/influxdb-data-manager:latest
 ```
 
-Tags published by the workflow: `latest` (main / releases), `v1.4.0` (release
-tag), `1.4.0`, `1.4`, plus branch and `sha-` tags. Use a pinned version tag for
+Tags published by the workflow: `latest` (main / releases), `v1.5.0` (release
+tag), `1.5.0`, `1.5`, plus branch and `sha-` tags. Use a pinned version tag for
 reproducible deployments.
 
 ## Configuration
@@ -226,7 +230,7 @@ Set **Från** and **Till** (a range is always required) and **Max rader**.
 - A query is validated and bounded: at most 366 days by default and at most
   5 000 rows per request. The response reports `has_more` when the limit was
   reached.
-- **Metadata** controls the lookback used for measurement/field/tag metadata
+- **Sökfönster** controls the lookback used for measurement/field/tag metadata
   (24 h – 1 year). It does not change the data time range.
 - Tag filter values are suggested from InfluxDB when a tag key is entered.
   Press **Hämta data** (or change the measurement) to run the query.
@@ -263,7 +267,7 @@ field values can share that identity.
   shard. The preview warns; a rejected write is reported and is not followed by
   deletes. Changing a type where the shard permits it still works. To change
   the type of a field with existing history, use **Bygg om measurement…**
-  under the admin tab **Migrering**.
+  under the admin tab **Mätningsverktyg**.
 - **Partial failure**: a failed write is reported with the number of field
   values written. Do not assume success from the HTTP response alone – read the
   result message and reload the data. A consumed preview must be recreated.
@@ -298,11 +302,11 @@ confirmation box, then **Tillämpa**.
 
 InfluxDB fixes a field's type per measurement and shard. An in-place type
 conversion can therefore be rejected with `field type conflict`. For this
-case, administrators have a guarded **Migrering** tab with a **Bygg om
+case, administrators have a guarded **Mätningsverktyg** tab with a **Bygg om
 measurement…** shortcut in Utforska. It builds a fresh staging measurement in
 the same bucket; other measurements in the bucket are not copied.
 
-1. Open **Migrering** and select the source bucket and measurement directly in
+1. Open **Mätningsverktyg** and select the source bucket and measurement directly in
    the migration form. No selection in Utforska is required; connection and
    organization are chosen in the header. **Bygg om measurement…** in Utforska
    remains an optional shortcut that opens the same form.
@@ -366,7 +370,7 @@ Important boundaries:
 
 ### Delete measurement
 
-Administrators can select a bucket and measurement in **Migrering** and click
+Administrators can select a bucket and measurement in **Mätningsverktyg** and click
 **Ta bort measurement…** (the same button in the Utforska toolbar uses its
 current selection). The dialog shows the bucket and measurement name and
 requires the exact measurement name plus a checked confirmation that data
@@ -408,8 +412,8 @@ columns. JSON import also accepts point objects:
   "tags":{"host":"a"},"fields":{"value":{"value":21.5,"type":"float"}}}]
 ```
 
-Import always requires a preview. It writes to the bucket currently selected
-in Utforska, skips whole-point deletes and overwrites only matching field
+Import always requires a preview. It writes to the bucket chosen on the
+Import page, skips whole-point deletes and overwrites only matching field
 values. Limits: **5 MB**, **50 000 field rows**, 50 tags per point. Duplicate
 field rows for the same point, unknown types, invalid values/times and bad
 CSV row widths are rejected before anything is written.
@@ -640,7 +644,7 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
 | HTTP 404 / organization error | The chosen organization name/ID does not exist for this connection. Pick it from the organization selector or correct it under Anslutningar. |
 | "Tidsintervallet är för stort" | Narrow the range or increase `MAX_QUERY_RANGE_DAYS`. |
 | "Fler rader finns" | Increase **Max rader** (max 5 000) or narrow the range/field. |
-| "field type conflict" | InfluxDB has an established field type in that shard. Keep the current type or use **Bygg om measurement…** under **Migrering** to build a typed staging measurement, validate it and switch over. |
+| "field type conflict" | InfluxDB has an established field type in that shard. Keep the current type or use **Bygg om measurement…** under **Mätningsverktyg** to build a typed staging measurement, validate it and switch over. |
 | Preview says errors | Resolve collisions/validation errors (`apply_allowed=false`); start a new preview after refreshing the data. |
 | Session expires immediately; login loops behind HTTPS | Set `TRUST_PROXY=true` behind a TLS proxy that sets `X-Forwarded-Proto`; otherwise cookies are not marked Secure/Strict headers are not applied. |
 | App can't write storage | Ensure the data directory is writable by `www-data` (Docker) / `http` (Synology Web Station). |
@@ -653,7 +657,7 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
 
 - InfluxDB Delete API removes whole points, not individual fields.
 - In-place field type conversion is subject to InfluxDB shard type rules. A
-  **Migrering** rebuild solves that by creating a staging measurement, but it
+  **Mätningsverktyg** rebuild solves that by creating a staging measurement, but it
   cannot rename or atomically swap a measurement and must be run with writers
   paused.
 - A rebuild can convert several fields per job, copies a whole measurement,
@@ -677,11 +681,13 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
 
 ## Version history
 
-See [CHANGELOG.md](CHANGELOG.md). **1.4.0** moves bucket and measurement
-selection into the Migrering form. 1.3.0 added multi-field conversions in one
-rebuild job, a guarded delete-measurement action and the data-collection
-reminder. 1.2.0 added English localization; 1.1.0 added guarded measurement
-rebuilds for field-type migration; 1.0.0 was the first stable release.
+See [CHANGELOG.md](CHANGELOG.md). **1.5.0** redesigns the application shell
+around a described, task-oriented menu and guided pages. 1.4.0 moved bucket
+and measurement selection into the Mätningsverktyg form. 1.3.0 added
+multi-field conversions in one rebuild job, a guarded delete-measurement
+action and the data-collection reminder. 1.2.0 added English localization;
+1.1.0 added guarded measurement rebuilds for field-type migration; 1.0.0 was
+the first stable release.
 
 ## License
 
