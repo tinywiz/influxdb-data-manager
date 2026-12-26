@@ -241,7 +241,7 @@ TestRunner::test('Fresh install shows setup; setup is CSRF-protected and logs in
     t_same(false, $s['authenticated']);
     t_same(true, $s['setup_required']);
     t_same($app->csrf, $s['csrf']);
-    t_same('1.3.0', $s['version']);
+    t_same('1.4.0', $s['version']);
 
     jassert($app->postJson('setup', ['username' => 'admin', 'password' => $S->password], false), 403);
     t_same(0, (int)(new PDO('sqlite:' . $S->tmp . '/appdata/app.sqlite'))->query('SELECT COUNT(*) FROM users')->fetchColumn());
@@ -343,6 +343,10 @@ TestRunner::test('English localization: switch, translated UI/API and persisted 
     foreach (['Utforska', 'Anslutningar', 'Användare', 'Aktivitet', 'Konto', 'Filtrera data', 'Hämta data'] as $swedish) {
         t_not_contains($swedish, $html);
     }
+    foreach (['rebuildBucketSelect', 'rebuildMeasurementSelect', 'rebuildDeleteMeasurementBtn'] as $control) {
+        t_contains('id="' . $control . '"', $html);
+    }
+    t_contains('Connection and organization are selected in the header. Active source:', $html);
     assert_english_page($html);
     t_contains('lang=sv', $html);
     $loc = jassert($en->getJson('locale'));

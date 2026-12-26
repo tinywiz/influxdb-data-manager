@@ -199,10 +199,18 @@
     <div class="card shadow-sm">
      <div class="card-header fw-semibold">Ny staging-ombyggnad</div>
      <div class="card-body">
-      <div class="mb-2">
-       <div class="form-label">Källa (väljs i Utforska)</div>
-       <div id="rebuildSourceLabel" class="form-control-plaintext fw-semibold py-0">–</div>
+      <div class="row g-2 mb-2">
+       <div class="col-6">
+        <label class="form-label" for="rebuildBucketSelect">Bucket</label>
+        <select id="rebuildBucketSelect" class="form-select form-select-sm"></select>
+       </div>
+       <div class="col-6">
+        <label class="form-label" for="rebuildMeasurementSelect">Measurement</label>
+        <select id="rebuildMeasurementSelect" class="form-select form-select-sm"></select>
+       </div>
       </div>
+      <div class="form-text mb-2">Anslutning och organisation väljs i sidhuvudet. Aktiv källa: <strong id="rebuildSourceLabel">–</strong></div>
+      <button id="rebuildDeleteMeasurementBtn" class="btn btn-sm btn-outline-danger w-100 mb-2" type="button">Ta bort measurement…</button>
       <div class="mb-2">
        <label class="form-label" for="rebuildStaging">Staging-measurement</label>
        <input id="rebuildStaging" class="form-control" maxlength="255" autocomplete="off">

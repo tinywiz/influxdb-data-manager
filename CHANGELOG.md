@@ -3,6 +3,28 @@
 All notable changes to InfluxDB Data Manager are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] – 2026-12-26
+
+### Added
+
+- The **Migrering** tab is now self-contained: bucket and measurement are
+  selected with dedicated dropdowns inside the migration form, with source
+  fields loaded from that selection. Selecting a measurement in **Utforska**
+  first is no longer required. Connection and organization remain in the
+  global header; the Utforska **Bygg om measurement…** shortcut still opens
+  the form with the current selection preselected.
+- A **Ta bort measurement…** button is also available inside Migrering, using
+  the selected source directly. It opens the same guarded confirmation that
+  requires the exact name and the stopped-data-collection checkbox.
+- Changing the bucket inside Migrering reloads its measurement list; changing
+  the measurement reloads the field suggestions for the conversions.
+
+### Notes
+
+- No schema or API change beyond 1.3.0; `rebuild_jobs` stays schema v3.
+- Browser smoke tests confirm the full migration, multi-field conversion,
+  delete-measurement and reminder flow without any selection in Utforska.
+
 ## [1.3.0] – 2026-12-26
 
 ### Added
@@ -212,6 +234,7 @@ preview with a hardened, installable and testable administration tool.
 - Browser UI has no full automated browser test in CI; the HTTP API, core PHP
   logic and real Docker start/restart are covered by automated tests.
 
+[1.4.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.4.0
 [1.3.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.3.0
 [1.2.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.2.0
 [1.1.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.1.0

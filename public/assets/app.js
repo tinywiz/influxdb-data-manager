@@ -53,6 +53,7 @@
     buckets: [],
     bucket: null,
     measurement: null,
+    measurements: [],
     fields: [],
     tagKeys: [],
     rows: [],
@@ -396,6 +397,9 @@
 
   async function loadMeasurements(preferredName) {
     const sel = $('measurementSelect');
+    state.measurements = [];
+    state.fields = [];
+    state.tagKeys = [];
     sel.innerHTML = '';
     $('fieldSelect').innerHTML = '<option value="">' + esc(T('Alla fields')) + '</option>';
     $('tagKeyList').innerHTML = '';
@@ -406,6 +410,7 @@
       if (state.table) state.table.clear().draw();
       $('resultSummary').textContent = T('Ingen bucket vald.');
       destroyChart();
+      refreshRebuildForm();
       return;
     }
     const lookback = $('lookbackSelect').value || '-30d';
@@ -414,6 +419,7 @@
     // A verified staging measurement may contain only data outside the
     // metadata lookback. Make it selectable anyway after activation.
     if (preferredName && names.indexOf(preferredName) < 0) names.push(preferredName);
+    state.measurements = names;
     sel.innerHTML = names.length
       ? names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('')
       : '<option value="">' + esc(T('Inga measurements')) + '</option>';
@@ -423,12 +429,14 @@
       if (state.table) state.table.clear().draw();
       $('resultSummary').textContent = T('Inga measurements hittades i sökfönstret.');
       destroyChart();
+      refreshRebuildForm();
       return;
     }
     state.measurement = (preferredName && names.indexOf(preferredName) >= 0) ? preferredName : names[0];
     sel.value = state.measurement;
     await loadFieldsAndTags();
     await loadData();
+    refreshRebuildForm();
   }
 
   async function loadFieldsAndTags() {
@@ -471,6 +479,7 @@
     const id = Number($('connectionSelect').value);
     if (!id || id === state.activeConnectionId) return;
     await withBusy(function () { return activateConnection(id); }, T('Byter anslutning…'));
+    refreshRebuildForm();
   }
 
   async function onOrganizationChanged() {
@@ -484,6 +493,7 @@
     clearTagFilters();
     destroyChart();
     await withBusy(function () { return loadBuckets(); }, T('Hämtar buckets…'));
+    refreshRebuildForm();
   }
 
   // ---------------------------------------------------------------------
@@ -1528,10 +1538,25 @@
     $('rebuildStartBtn').disabled = !(state.bucket && state.measurement) || !$('rebuildSourceStopped').checked;
   }
 
+  function syncRebuildSourceSelectors() {
+    if (!isAdmin || !$('rebuildBucketSelect')) return;
+    const bsel = $('rebuildBucketSelect');
+    bsel.innerHTML = (state.buckets || []).length
+      ? state.buckets.map(function (b) { return '<option value="' + esc(b.name) + '">' + esc(b.name) + '</option>'; }).join('')
+      : '<option value="">' + esc(T('Inga buckets')) + '</option>';
+    if (state.bucket) bsel.value = state.bucket;
+    const msel = $('rebuildMeasurementSelect');
+    msel.innerHTML = (state.measurements || []).length
+      ? state.measurements.map(function (name) { return '<option value="' + esc(name) + '">' + esc(name) + '</option>'; }).join('')
+      : '<option value="">' + esc(T('Inga measurements')) + '</option>';
+    if (state.measurement) msel.value = state.measurement;
+  }
+
   function refreshRebuildForm() {
-    if (!isAdmin || !$('rebuildSourceLabel')) return;
+    if (!isAdmin || !$('rebuildBucketSelect')) return;
+    syncRebuildSourceSelectors();
     const hasSource = !!(state.bucket && state.measurement);
-    $('rebuildSourceLabel').textContent = hasSource ? state.bucket + ' / ' + state.measurement : T('Välj bucket och measurement i Utforska först.');
+    $('rebuildSourceLabel').textContent = hasSource ? state.bucket + ' / ' + state.measurement : T('Välj bucket och measurement först.');
     $('rebuildFieldList').innerHTML = state.fields.map(function (f) {
       return '<option value="' + esc(f) + '"></option>';
     }).join('');
@@ -1735,12 +1760,47 @@
     if (!isAdmin) return;
     const openBtn = $('openMigrationBtn');
     if (openBtn) openBtn.addEventListener('click', function () { showSection('migration'); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    $('rebuildBucketSelect').addEventListener('change', async function () {
+      const bucket = this.value;
+      if (!bucket || bucket === state.bucket) return;
+      state.bucket = bucket;
+      state.measurement = null;
+      state.measurements = [];
+      state.rows = [];
+      state.selected.clear();
+      clearTagFilters();
+      destroyChart();
+      if (state.table) state.table.clear().draw();
+      updateSelectionUi();
+      $('bucketSelect').value = bucket;
+      $('importBucketLabel').textContent = bucket;
+      try {
+        await withBusy(function () { return loadMeasurements(); }, T('Hämtar measurements…'));
+      } catch (e) { showError(e); }
+      finally { refreshRebuildForm(); }
+    });
+    $('rebuildMeasurementSelect').addEventListener('change', async function () {
+      const measurement = this.value;
+      if (!measurement || measurement === state.measurement) return;
+      state.measurement = measurement;
+      $('measurementSelect').value = measurement;
+      clearTagFilters();
+      state.selected.clear();
+      state.rows = [];
+      if (state.table) state.table.clear().draw();
+      updateSelectionUi();
+      destroyChart();
+      try {
+        await withBusy(async function () { await loadFieldsAndTags(); await loadData(); }, T('Hämtar fields och data…'));
+      } catch (e) { showError(e); }
+      finally { refreshRebuildForm(); }
+    });
     $('rebuildRefreshJobsBtn').addEventListener('click', function () { loadRebuildJobs().catch(showError); });
     $('rebuildAddConversionBtn').addEventListener('click', function () { addRebuildConversionRow('', 'float'); });
     $('rebuildSourceStopped').addEventListener('change', updateRebuildStartState);
     $('rebuildStartBtn').addEventListener('click', async function () {
       if (!state.bucket || !state.measurement) {
-        notify(T('Välj bucket och measurement i Utforska först.'), 'warning');
+        notify(T('Välj bucket och measurement först.'), 'warning');
         return;
       }
       if (state.rebuild.driving) {
@@ -1879,9 +1939,9 @@
         !$('deleteMeasurementStopped').checked;
     }
 
-    $('openDeleteMeasurementBtn').addEventListener('click', function () {
+    function openDeleteMeasurementDialog() {
       if (!state.bucket || !state.measurement) {
-        notify(T('Välj bucket och measurement i Utforska först.'), 'warning');
+        notify(T('Välj bucket och measurement först.'), 'warning');
         return;
       }
       if (state.rebuild.driving) {
@@ -1900,7 +1960,9 @@
       updateDeleteMeasurementConfirmState();
       bootstrap.Modal.getOrCreateInstance($('deleteMeasurementModal')).show();
       setTimeout(function () { $('deleteMeasurementInput').focus(); }, 300);
-    });
+    }
+    $('openDeleteMeasurementBtn').addEventListener('click', openDeleteMeasurementDialog);
+    $('rebuildDeleteMeasurementBtn').addEventListener('click', openDeleteMeasurementDialog);
     $('deleteMeasurementInput').addEventListener('input', updateDeleteMeasurementConfirmState);
     $('deleteMeasurementStopped').addEventListener('change', updateDeleteMeasurementConfirmState);
     $('deleteMeasurementConfirmBtn').addEventListener('click', async function () {

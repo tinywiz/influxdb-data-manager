@@ -5,7 +5,7 @@ time-series data, correct values safely, move or copy points, import/export
 CSV/JSON and keep an audit trail – with authentication, roles and encrypted
 credential storage.
 
-Version 1.3.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
+Version 1.4.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
 
 > This tool can change and delete production data. Every mutation is shown as a
 > server-side preview before it can be applied. Read
@@ -35,7 +35,8 @@ Version 1.3.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · 
   copies everything unchanged (a validated rename path). Data is processed in
   bounded time windows, validated by per-field counts and a SHA-256 checksum,
   then explicitly activated. The old measurement is only removed after a
-  typed-name confirmation.
+  typed-name confirmation. Bucket and measurement are selected directly in
+  the Migration tab; a prior selection in Utforska is not needed.
 - **Delete measurement** (admin): delete all points in one measurement with a
   typed-name confirmation and an explicit reminder to stop data collection
   first. If a writer keeps sending data, the measurement is recreated.
@@ -129,8 +130,8 @@ docker run -d --name influxdb-data-manager --restart unless-stopped \
   ghcr.io/tinywiz/influxdb-data-manager:latest
 ```
 
-Tags published by the workflow: `latest` (main / releases), `v1.3.0` (release
-tag), `1.3.0`, `1.3`, plus branch and `sha-` tags. Use a pinned version tag for
+Tags published by the workflow: `latest` (main / releases), `v1.4.0` (release
+tag), `1.4.0`, `1.4`, plus branch and `sha-` tags. Use a pinned version tag for
 reproducible deployments.
 
 ## Configuration
@@ -301,8 +302,10 @@ case, administrators have a guarded **Migrering** tab with a **Bygg om
 measurement…** shortcut in Utforska. It builds a fresh staging measurement in
 the same bucket; other measurements in the bucket are not copied.
 
-1. In **Utforska**, select the source bucket and measurement. Open
-   **Bygg om measurement…** (or **Migrering**).
+1. Open **Migrering** and select the source bucket and measurement directly in
+   the migration form. No selection in Utforska is required; connection and
+   organization are chosen in the header. **Bygg om measurement…** in Utforska
+   remains an optional shortcut that opens the same form.
 2. Choose a new staging name (prefilled, must not exist), optionally add one
    or more **field conversions** (field → new type) and choose the time window
    used per step. Leaving the conversion list empty copies all fields
@@ -363,8 +366,9 @@ Important boundaries:
 
 ### Delete measurement
 
-Administrators can select a bucket and measurement in Utforska and click
-**Ta bort measurement…**. The dialog shows the bucket and measurement name and
+Administrators can select a bucket and measurement in **Migrering** and click
+**Ta bort measurement…** (the same button in the Utforska toolbar uses its
+current selection). The dialog shows the bucket and measurement name and
 requires the exact measurement name plus a checked confirmation that data
 collection has been stopped. Deletion uses the InfluxDB Delete API over the
 full supported time range: every field, tag and point in that measurement is
@@ -673,7 +677,8 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
 
 ## Version history
 
-See [CHANGELOG.md](CHANGELOG.md). **1.3.0** adds multi-field conversions in one
+See [CHANGELOG.md](CHANGELOG.md). **1.4.0** moves bucket and measurement
+selection into the Migrering form. 1.3.0 added multi-field conversions in one
 rebuild job, a guarded delete-measurement action and the data-collection
 reminder. 1.2.0 added English localization; 1.1.0 added guarded measurement
 rebuilds for field-type migration; 1.0.0 was the first stable release.

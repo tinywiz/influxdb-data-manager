@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/tinywiz/influxdb-data-manager/issues</Support>
   <Project>https://github.com/tinywiz/influxdb-data-manager</Project>
-  <Overview><![CDATA[<p><b>InfluxDB Data Manager 1.3.0</b> – säker administration av InfluxDB 2.x från Unraid.</p>
+  <Overview><![CDATA[<p><b>InfluxDB Data Manager 1.4.0</b> – säker administration av InfluxDB 2.x från Unraid.</p>
 <p>Utforska organisationer, buckets, measurements, tags, fields och datapunkter. Filtrera på tid, taggar och värden, visa tidsserier med Chart.js, redigera och massredigera värden, flytta tidpunkter eller measurements, kopiera mellan buckets, importera CSV/JSON och exportera data.</p>
 <p>Alla ändringar kräver en serverberäknad förhandsgranskning. InfluxDB-punkter identifieras av measurement, taggar och tidpunkt – radering tar bort hela punkten (alla fields). Läs dokumentationen innan du arbetar mot produktionsdata.</p>
 <p>Första gången: öppna webbgränssnittet och skapa administratörskontot. Lägg därefter till din InfluxDB-URL, organisation och API-token under <b>Anslutningar</b>. Token lagras krypterat i SQLite på appdata-volymen och visas aldrig i klienten.</p>
@@ -26,14 +26,13 @@
   <DonateLink></DonateLink>
   <Requires></Requires>
   <Beta>false</Beta>
-  <Version>1.3.0</Version>
+  <Version>1.4.0</Version>
   <Date>2026-12-26</Date>
   <Changes><![CDATA[
-1.3.0 – flera typkonverteringar i samma staging-jobb samt borttagning av measurement
-- Flera field-konverteringar kan läggas till i samma migreringsjobb och valideras tillsammans.
-- Tom konverteringslista kopierar alla fields oförändrade – användbart för att återanvända ett gammalt measurementnamn.
-- Ny administrationsåtgärd "Ta bort measurement…" med namnbekräftelse och obligatorisk påminnelse om att stoppa datainsamlingen.
-- Databasschema v3 (field_map) med automatisk migrering från v1/v2.
+1.4.0 – källa väljs direkt i migreringsformuläret
+- Bucket och measurement kan väljas i Migrering; ingen förval i Utforska krävs.
+- Fältförslag laddas om när valet ändras och "Ta bort measurement…" finns även i Migrering.
+- Oförändrat schema v3 och samma API som 1.3.0.
   ]]></Changes>
 
   <Config Name="Web UI Port" Target="80" Default="8092" Mode="tcp" Description="Webbgränssnittets port i Unraid (mappas till containerns port 80)." Type="Port" Display="always" Required="true" Mask="false">8092</Config>
