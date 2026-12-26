@@ -435,7 +435,7 @@ TestRunner::test('Login throttling and SQL-injection shaped credentials', functi
 
 TestRunner::test('Transform preview applies atomically and cannot be replayed', function () use ($app, $S): void {
     $apply = jassert($app->postJson('preview.apply', ['id' => $S->firstPreviewId]));
-    t_same(true, $apply['ok']);
+    t_same(true, $apply['ok'], 'transform apply result: ' . json_encode($apply));
     t_same(1, $apply['fields_written']);
     t_contains('uppdaterades', $apply['message']);
     $replay = $app->postJson('preview.apply', ['id' => $S->firstPreviewId]);
@@ -505,7 +505,7 @@ TestRunner::test('Measurement move rewrites complete points and blocks collision
     $old = jassert($app->getJson('data', ['bucket' => 'metrics', 'measurement' => 'temperature', 'tags' => json_encode([['host', 'b']]), 'start' => T_START, 'stop' => T_STOP, 'org' => 'test-org', 'limit' => 500]));
     t_same(0, $old['count']);
     $new = jassert($app->getJson('data', ['bucket' => 'metrics', 'measurement' => 'temperature_archive', 'tags' => json_encode([['host', 'b']]), 'start' => T_START, 'stop' => T_STOP, 'org' => 'test-org', 'limit' => 500]));
-    t_same(2, $new['count']);
+    t_same(2, $new['count'], 'archive rows: ' . json_encode($new['rows']));
     t_same(20.0, find_row($new['rows'], '2026-01-15T10:00:00.000000000Z', 'value', ['host' => 'b'])['value']);
 
     $dup = jassert($app->postJson('preview', ['connection_id' => $S->connId, 'bucket' => 'metrics', 'org' => 'test-org', 'kind' => 'measurement', 'selection' => array_map('row_sel', $new['rows']), 'params' => ['new_measurement' => 'temperature_archive']]));
