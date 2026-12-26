@@ -1,15 +1,54 @@
+name: influxdb-data-manager
+
 services:
-  influxdb-manager:
-    build: .
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/tinywiz/influxdb-data-manager:local
     container_name: influxdb-data-manager
     restart: unless-stopped
     ports:
-      - "8092:80"
+      - "${APP_PORT:-8092}:80"
     environment:
-      INFLUX_URL: ${INFLUX_URL:-http://192.168.1.4:8086}
+      APP_KEY: ${APP_KEY:-}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Stockholm}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      MAX_QUERY_RANGE_DAYS: ${MAX_QUERY_RANGE_DAYS:-366}
+      EXPORT_MAX_ROWS: ${EXPORT_MAX_ROWS:-100000}
+      INFLUX_TIMEOUT: ${INFLUX_TIMEOUT:-30}
+      EXPORT_TIMEOUT: ${EXPORT_TIMEOUT:-120}
+      MAX_RAW_QUERY_ROWS: ${MAX_RAW_QUERY_ROWS:-100000}
+      MAX_RAW_EXPORT_ROWS: ${MAX_RAW_EXPORT_ROWS:-2000000}
+      SESSION_IDLE: ${SESSION_IDLE:-43200}
+      # Optional one-time migration from the pre-1.0 configuration.
+      INFLUX_URL: ${INFLUX_URL:-}
       INFLUX_ORG: ${INFLUX_ORG:-}
       INFLUX_TOKEN: ${INFLUX_TOKEN:-}
-      APP_KEY: ${APP_KEY}
-      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Stockholm}
     volumes:
       - ./storage:/var/www/html/storage
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional local development database: docker compose --profile dev up -d --build
+  # Then add a connection in the UI using http://influxdb:8086, org homelab and
+  # the DEV_INFLUX_TOKEN below. Data is ephemeral to the named Docker volume.
+  influxdb:
+    image: influxdb:2.7
+    profiles: ["dev"]
+    restart: unless-stopped
+    ports:
+      - "${DEV_INFLUX_PORT:-8086}:8086"
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${DEV_INFLUX_USERNAME:-admin}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${DEV_INFLUX_PASSWORD:-dev-password-123}
+      DOCKER_INFLUXDB_INIT_ORG: ${DEV_INFLUX_ORG:-homelab}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${DEV_INFLUX_BUCKET:-metrics}
+      DOCKER_INFLUXDB_INIT_RETENTION: 0s
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${DEV_INFLUX_TOKEN:-6b2f065e91ff4e8d92c1f1f5e29a2e33e42e6d9a6f8c2d70a2e6d4b6e9c1a7f3}
+    volumes:
+      - influxdb-dev-data:/var/lib/influxdb2
+
+volumes:
+  influxdb-dev-data:

@@ -9,10 +9,15 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/tinywiz/influxdb-data-manager/issues</Support>
   <Project>https://github.com/tinywiz/influxdb-data-manager</Project>
-  <Overview>Webbaserad editor och utforskare för InfluxDB 2.x. Kan visa buckets, measurements, fields och datapunkter samt skapa, redigera och radera datapunkter. OBS: radering påverkar hela punkten, inklusive samtliga fields med samma measurement, tags och timestamp.</Overview>
-  <Category>Tools:Utilities</Category>
+  <Overview><![CDATA[<p><b>InfluxDB Data Manager 1.0.0</b> – säker administration av InfluxDB 2.x från Unraid.</p>
+<p>Utforska organisationer, buckets, measurements, tags, fields och datapunkter. Filtrera på tid, taggar och värden, visa tidsserier med Chart.js, redigera och massredigera värden, flytta tidpunkter eller measurements, kopiera mellan buckets, importera CSV/JSON och exportera data.</p>
+<p>Alla ändringar kräver en serverberäknad förhandsgranskning. InfluxDB-punkter identifieras av measurement, taggar och tidpunkt – radering tar bort hela punkten (alla fields). Läs dokumentationen innan du arbetar mot produktionsdata.</p>
+<p>Första gången: öppna webbgränssnittet och skapa administratörskontot. Lägg därefter till din InfluxDB-URL, organisation och API-token under <b>Anslutningar</b>. Token lagras krypterat i SQLite på appdata-volymen och visas aldrig i klienten.</p>
+<p><b>Säkerhet:</b> skydda porten med HTTPS bakom en autentiserad reverse proxy om applikationen nås utanför det betrodda lokala nätverket. Sätt gärna <code>APP_KEY</code> till en egen lång slumpsträng och säkerhetskopiera den separat.</p>]]></Overview>
+  <Category>Tools:Utilities:Network:Other</Category>
   <WebUI>http://[IP]:[PORT:8092]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/tinywiz/influxdb-data-manager/main/unraid/influxdb-data-manager.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/tinywiz/influxdb-data-manager/main/public/assets/icon.svg</Icon>
   <ExtraParams>--restart unless-stopped</ExtraParams>
   <PostArgs></PostArgs>
   <CPUset></CPUset>
@@ -20,10 +25,32 @@
   <DonateText></DonateText>
   <DonateLink></DonateLink>
   <Requires></Requires>
-  <Config Name="Web UI Port" Target="80" Default="8092" Mode="tcp" Description="Webbgränssnittets port" Type="Port" Display="always" Required="true" Mask="false">8092</Config>
-  <Config Name="Persistent storage" Target="/var/www/html/storage" Default="/mnt/user/appdata/influxdb-data-manager" Mode="rw" Description="Inställningar, SQLite och säkerhetskopior" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/influxdb-data-manager</Config>
-  <Config Name="InfluxDB URL" Target="INFLUX_URL" Default="http://192.168.1.4:8086" Mode="" Description="InfluxDB 2.x URL" Type="Variable" Display="always" Required="true" Mask="false">http://192.168.1.4:8086</Config>
-  <Config Name="InfluxDB Organization" Target="INFLUX_ORG" Default="" Mode="" Description="Organization name or ID" Type="Variable" Display="always" Required="true" Mask="false"></Config>
-  <Config Name="InfluxDB API Token" Target="INFLUX_TOKEN" Default="" Mode="" Description="Token with required bucket read/write permissions" Type="Variable" Display="always" Required="true" Mask="true"></Config>
-  <Config Name="Timezone" Target="APP_TIMEZONE" Default="Europe/Stockholm" Mode="" Description="Application timezone" Type="Variable" Display="advanced" Required="true" Mask="false">Europe/Stockholm</Config>
+  <Beta>false</Beta>
+  <Version>1.0.0</Version>
+  <Date>2026-12-26</Date>
+  <Changes><![CDATA[
+1.0.0 – första produktionsversionen
+- Inloggning, roller (viewer/editor/admin), hashade lösenord, DB-sessioner och CSRF-skydd.
+- Flera InfluxDB-anslutningar med krypterad tokenlagring (libsodium) och organisationsval.
+- Filtrering, DataTables, Chart.js-tidsserier, pagineringsgränser och tidsintervall.
+- Förhandsgranskning och säker tillämpning av massredigering, typkonvertering, tids- och measurementflytt, kopiering, radering och import.
+- CSV/JSON-import och export, krypterad konfigurationsbackup, SQLite-snapshot och återställning.
+- Audit-logg, aktivitetsvy, hälsoendpoint, multi-arch Docker-publicering och Unraid-template.
+  ]]></Changes>
+
+  <Config Name="Web UI Port" Target="80" Default="8092" Mode="tcp" Description="Webbgränssnittets port i Unraid (mappas till containerns port 80)." Type="Port" Display="always" Required="true" Mask="false">8092</Config>
+  <Config Name="Persistent storage" Target="/var/www/html/storage" Default="/mnt/user/appdata/influxdb-data-manager" Mode="rw" Description="SQLite, krypteringsnyckel och appdata. Måste vara persistent." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/influxdb-data-manager</Config>
+  <Config Name="APP_KEY" Target="APP_KEY" Default="" Mode="" Description="Krypterar API-tokens i databasen. Rekommenderat: openssl rand -hex 32. Lämna tom för att låta appen skapa storage/app.key (0600). Säkerhetskopiera nyckeln separat – utan den kan sparade tokens inte dekrypteras." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="APP_TIMEZONE" Target="APP_TIMEZONE" Default="Europe/Stockholm" Mode="" Description="Tidszon för visning och standardvärden." Type="Variable" Display="always" Required="true" Mask="false">Europe/Stockholm</Config>
+  <Config Name="TRUST_PROXY" Target="TRUST_PROXY" Default="false" Mode="" Description="Sätt true endast bakom en reverse proxy som själv sätter X-Forwarded-Proto. Behövs för säkra cookies bakom TLS-terminering." Type="Variable" Display="advanced" Required="true" Mask="false">false</Config>
+  <Config Name="MAX_QUERY_RANGE_DAYS" Target="MAX_QUERY_RANGE_DAYS" Default="366" Mode="" Description="Max antal dagar per datafråga. Standard 366." Type="Variable" Display="advanced" Required="false" Mask="false">366</Config>
+  <Config Name="EXPORT_MAX_ROWS" Target="EXPORT_MAX_ROWS" Default="100000" Mode="" Description="Max antal rader per export. Standard 100000." Type="Variable" Display="advanced" Required="false" Mask="false">100000</Config>
+  <Config Name="INFLUX_TIMEOUT" Target="INFLUX_TIMEOUT" Default="30" Mode="" Description="Timeout i sekunder för InfluxDB-anrop. Standard 30." Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
+  <Config Name="EXPORT_TIMEOUT" Target="EXPORT_TIMEOUT" Default="120" Mode="" Description="Timeout i sekunder för stora exportfrågor. Standard 120." Type="Variable" Display="advanced" Required="false" Mask="false">120</Config>
+  <Config Name="MAX_RAW_QUERY_ROWS" Target="MAX_RAW_QUERY_ROWS" Default="100000" Mode="" Description="Skyddsgräns för field-antal × maxrader när inget field-filter är valt. Standard 100000." Type="Variable" Display="advanced" Required="false" Mask="false">100000</Config>
+  <Config Name="MAX_RAW_EXPORT_ROWS" Target="MAX_RAW_EXPORT_ROWS" Default="2000000" Mode="" Description="Skyddsgräns för field-antal × exportgräns vid export av alla fields. Standard 2000000." Type="Variable" Display="advanced" Required="false" Mask="false">2000000</Config>
+  <Config Name="SESSION_IDLE" Target="SESSION_IDLE" Default="43200" Mode="" Description="Inaktiv sessionstid i sekunder (standard 12 timmar)." Type="Variable" Display="advanced" Required="false" Mask="false">43200</Config>
+  <Config Name="Legacy InfluxDB URL (one-time import)" Target="INFLUX_URL" Default="" Mode="" Description="Valfritt: importeras en gång till krypterad anslutning om databasen saknar anslutningar. Konfigurera därefter i UI under Anslutningar." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Legacy InfluxDB organization (one-time import)" Target="INFLUX_ORG" Default="" Mode="" Description="Valfritt: organisation för engångsimporten av äldre konfiguration." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Legacy InfluxDB API token (one-time import)" Target="INFLUX_TOKEN" Default="" Mode="" Description="Valfritt: token för engångsimporten. Lagras därefter krypterat i SQLite." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
 </Container>

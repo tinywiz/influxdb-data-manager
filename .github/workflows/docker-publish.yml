@@ -1,4 +1,4 @@
-name: Build and publish Docker image
+name: Tests, Docker build and GHCR publish
 
 on:
   push:
@@ -6,41 +6,147 @@ on:
     tags: ['v*.*.*']
   pull_request:
     branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
-  group: docker-${{ github.ref }}
+  group: idm-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
-  build:
+  test:
+    name: PHP unit tests and mock InfluxDB integration
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.3'
+          extensions: curl, mbstring, pdo_sqlite, sqlite3, sodium, dom, xml, tokenizer
+          coverage: none
+          tools: none
 
-      - name: Validate PHP syntax
+      - name: Set up Node.js for syntax checks
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Lint PHP
         run: |
-          find src public -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+          find src public templates tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+      - name: Check JavaScript syntax
+        run: |
+          node --check public/assets/app.js
+          node --check public/assets/auth.js
+          node --check public/assets/theme.js
+
+      - name: Run unit tests
+        run: php tests/unit.php
+
+      - name: Run integration tests against the mock InfluxDB API
+        run: php tests/integration.php
+
+  real-influx:
+    name: Real InfluxDB 2.7 integration
+    runs-on: ubuntu-latest
+    services:
+      influxdb:
+        image: influxdb:2.7
+        env:
+          DOCKER_INFLUXDB_INIT_MODE: setup
+          DOCKER_INFLUXDB_INIT_USERNAME: ciadmin
+          DOCKER_INFLUXDB_INIT_PASSWORD: ci-password-12345
+          DOCKER_INFLUXDB_INIT_ORG: test-org
+          DOCKER_INFLUXDB_INIT_BUCKET: metrics
+          DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        ports:
+          - 8086:8086
+    env:
+      INFLUX_TEST_URL: http://127.0.0.1:8086
+      INFLUX_TEST_TOKEN: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      INFLUX_TEST_ORG: test-org
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.3'
+          extensions: curl, mbstring, pdo_sqlite, sqlite3, sodium, dom, xml, tokenizer
+          coverage: none
+          tools: none
+
+      - name: Wait for InfluxDB setup
+        run: |
+          for _ in $(seq 1 60); do
+            if curl -fsS -H "Authorization: Token $INFLUX_TEST_TOKEN" \
+              "http://127.0.0.1:8086/api/v2/orgs" >/dev/null 2>&1; then
+              echo "InfluxDB is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "InfluxDB did not become ready" >&2
+          exit 1
+
+      - name: Run real-Influx acceptance tests
+        run: php tests/real-influx.php
+
+  docker-smoke:
+    name: Docker start, auth and persistence smoke test
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build the amd64 image to the local Docker daemon
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          load: true
+          push: false
+          provenance: false
+          platforms: linux/amd64
+          tags: influxdb-data-manager:ci
+          cache-from: type=gha,scope=docker-smoke
+          cache-to: type=gha,mode=max,scope=docker-smoke
+
+      - name: Run container smoke test
+        run: bash tests/docker-smoke.sh influxdb-data-manager:ci
+
+  build-publish:
+    name: Multi-platform build and GHCR publish
+    needs: [test, real-influx, docker-smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -48,22 +154,29 @@ jobs:
 
       - name: Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch
             type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v') }}
+          labels: |
+            org.opencontainers.image.title=InfluxDB Data Manager
+            org.opencontainers.image.description=Secure web-based InfluxDB 2.x data browser and editor
+            org.opencontainers.image.licenses=MIT
 
-      - name: Build (and publish outside PRs)
-        uses: docker/build-push-action@v6
+      - name: Build multi-platform image and publish outside pull requests
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=multi
+          cache-to: type=gha,mode=max,scope=multi

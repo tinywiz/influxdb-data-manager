@@ -1,3 +1,13 @@
-storage/*
 .git
+.github
 .env
+.env.*
+storage
+tests
+docs
+unraid
+README.md
+CHANGELOG.md
+SECURITY.md
+*.log
+.DS_Store
