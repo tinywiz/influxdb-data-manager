@@ -50,7 +50,7 @@ function lp_field(string $key,mixed $value,string $type): string {
     return match($type) {
         'float' => $k.'='.((is_numeric($value) && is_finite((float)$value))?(string)(float)$value:throw new InvalidArgumentException('Ogiltigt float-värde')),
         'int' => $k.'='.(filter_var($value,FILTER_VALIDATE_INT)!==false?(string)$value.'i':throw new InvalidArgumentException('Ogiltigt integer-värde')),
-        'uint' => $k.'='.(preg_match('/^\\d+$/',(string)$value)?(string)$value.'u':throw new InvalidArgumentException('Ogiltigt unsigned integer-värde')),
+        'uint' => $k.'='.(preg_match('/^\d+$/',(string)$value)?(string)$value.'u':throw new InvalidArgumentException('Ogiltigt unsigned integer-värde')),
         'bool' => $k.'='.(in_array(strtolower((string)$value),['true','false','1','0'],true)?(in_array(strtolower((string)$value),['true','1'],true)?'true':'false'):throw new InvalidArgumentException('Boolean måste vara true/false')),
         'string' => $k.'="'.str_replace(['\\','"'],['\\\\','\\"'],(string)$value).'"',
         default => throw new InvalidArgumentException('Okänd datatyp')
@@ -65,7 +65,7 @@ function write_point(string $bucket,string $measurement,array $tags,string $fiel
     influx('POST','/api/v2/write',$line,['org'=>$c['org']??'','bucket'=>$bucket,'precision'=>'ns']);
 }
 function parse_annotated_csv(string $csv): array {
-    $lines=preg_split('/\\r\\n|\\n|\\r/',trim($csv)); $headers=null; $out=[];
+    $lines=preg_split('/\r\n|\n|\r/',trim($csv)); $headers=null; $out=[];
     foreach($lines as $line) {
         if ($line==='' || str_starts_with($line,'#')) continue;
         $row=str_getcsv($line);
