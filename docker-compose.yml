@@ -1,0 +1,15 @@
+services:
+  influxdb-manager:
+    build: .
+    container_name: influxdb-data-manager
+    restart: unless-stopped
+    ports:
+      - "8092:80"
+    environment:
+      INFLUX_URL: ${INFLUX_URL:-http://192.168.1.4:8086}
+      INFLUX_ORG: ${INFLUX_ORG:-}
+      INFLUX_TOKEN: ${INFLUX_TOKEN:-}
+      APP_KEY: ${APP_KEY}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Stockholm}
+    volumes:
+      - ./storage:/var/www/html/storage
