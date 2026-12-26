@@ -1,0 +1,372 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Opt-in end-to-end data test against a real InfluxDB 2.x instance.
+ *
+ * Required environment:
+ *   INFLUX_TEST_URL, INFLUX_TEST_TOKEN, INFLUX_TEST_ORG
+ *
+ * The CI workflow starts an influxdb:2.7 service container for this test.
+ * It creates uniquely named buckets and removes them afterwards.
+ */
+
+require __DIR__ . '/testlib.php';
+
+$baseUrl = getenv('INFLUX_TEST_URL') ?: '';
+$token = getenv('INFLUX_TEST_TOKEN') ?: '';
+$org = getenv('INFLUX_TEST_ORG') ?: '';
+if ($baseUrl === '' || $token === '' || $org === '') {
+    fwrite(STDERR, "Set INFLUX_TEST_URL, INFLUX_TEST_TOKEN and INFLUX_TEST_ORG to run this test.\n");
+    exit(2);
+}
+
+$tmp = sys_get_temp_dir() . '/idm-real-' . bin2hex(random_bytes(5));
+mkdir($tmp, 0770, true);
+putenv('APP_DATA_DIR=' . $tmp . '/appdata');
+putenv('APP_KEY=real-influx-integration-key-0123456789');
+putenv('APP_DISABLE_LEGACY_IMPORT=true');
+putenv('APP_TIMEZONE=UTC');
+require __DIR__ . '/../src/bootstrap.php';
+Legacy::importIfNeeded();
+Auth::boot();
+
+function real_api(string $baseUrl, string $token, string $method, string $path, ?array $body = null): array
+{
+    $ch = curl_init(rtrim($baseUrl, '/') . $path);
+    $headers = ['Authorization: Token ' . $token, 'Accept: application/json'];
+    if ($body !== null) {
+        $headers[] = 'Content-Type: application/json';
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
+    }
+    curl_setopt_array($ch, [
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_CONNECTTIMEOUT => 5,
+    ]);
+    $response = curl_exec($ch);
+    if ($response === false) {
+        $err = curl_error($ch);
+        throw new RuntimeException('Influx API request failed: ' . $err);
+    }
+    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    return [$status, json_decode((string)$response, true), (string)$response];
+}
+
+function real_find_row(array $rows, string $time, string $field, array $tags = []): ?array
+{
+    foreach ($rows as $r) {
+        if ($r['time'] !== $time || $r['field'] !== $field) {
+            continue;
+        }
+        $ok = true;
+        foreach ($tags as $k => $v) {
+            if (($r['tags'][$k] ?? null) !== $v) {
+                $ok = false;
+                break;
+            }
+        }
+        if ($ok) {
+            return $r;
+        }
+    }
+    return null;
+}
+
+function real_row_sel(array $row): array
+{
+    return ['time' => $row['time'], 'measurement' => $row['measurement'], 'tags' => $row['tags'], 'field' => $row['field']];
+}
+
+$createdBuckets = [];
+register_shutdown_function(function () use (&$createdBuckets, $baseUrl, $token, $tmp): void {
+    foreach ($createdBuckets as $id) {
+        try {
+            real_api($baseUrl, $token, 'DELETE', '/api/v2/buckets/' . rawurlencode($id));
+        } catch (Throwable) {
+            // best effort cleanup
+        }
+    }
+    t_rmdir_recursive($tmp);
+});
+
+$client = new InfluxClient($baseUrl, $org, $token);
+$orgs = $client->organizations();
+$orgId = null;
+foreach ($orgs as $o) {
+    if ($o['name'] === $org) {
+        $orgId = $o['id'];
+    }
+}
+if ($orgId === null) {
+    throw new RuntimeException('Test organization not found in InfluxDB: ' . $org);
+}
+
+$suffix = bin2hex(random_bytes(3));
+$bucket = 'idm_test_' . $suffix;
+$backupBucket = 'idm_test_' . $suffix . '_copy';
+foreach ([$bucket, $backupBucket] as $name) {
+    [$status, $j, $raw] = real_api($baseUrl, $token, 'POST', '/api/v2/buckets', [
+        'orgID' => $orgId, 'name' => $name, 'description' => 'Automated InfluxDB Data Manager test', 'retentionRules' => [],
+    ]);
+    if ($status < 200 || $status >= 300 || !isset($j['id'])) {
+        throw new RuntimeException('Could not create test bucket ' . $name . ': ' . $status . ' ' . $raw);
+    }
+    $createdBuckets[] = $j['id'];
+}
+
+// Dynamic relative timestamps keep the test date-independent.
+$hour = intdiv(time(), 3600) * 3600;
+$t10 = ns_to_rfc3339(($hour - 24 * 3600) * 1_000_000_000);
+$t11 = ns_to_rfc3339(($hour - 23 * 3600) * 1_000_000_000);
+$t12 = ns_to_rfc3339(($hour - 22 * 3600) * 1_000_000_000);
+$timeMap = [
+    '2026-01-15T10:00:00.000000000Z' => $t10,
+    '2026-01-15T11:00:00.000000000Z' => $t11,
+    '2026-01-15T12:00:00.000000000Z' => $t12,
+];
+$rangeStart = ns_to_rfc3339(($hour - 25 * 3600) * 1_000_000_000);
+$rangeStop = ns_to_rfc3339(($hour - 21 * 3600) * 1_000_000_000);
+
+$fixture = json_decode((string)file_get_contents(__DIR__ . '/fixtures/influx.json'), true);
+$points = [];
+foreach ($fixture['records'] as $r) {
+    if ($r['bucket'] !== 'metrics') {
+        continue;
+    }
+    $time = $timeMap[$r['time']] ?? $r['time'];
+    $key = $time . '|' . $r['measurement'] . '|' . json_encode($r['tags']);
+    if (!isset($points[$key])) {
+        $points[$key] = ['time' => $time, 'measurement' => $r['measurement'], 'tags' => $r['tags'], 'fields' => []];
+    }
+    $points[$key]['fields'][] = ['field' => $r['field'], 'value' => $r['value'], 'type' => $r['type']];
+}
+$lines = [];
+foreach ($points as $p) {
+    $lines[] = line_protocol_point($p['measurement'], $p['tags'], $p['fields'], rfc3339_to_ns($p['time']));
+}
+$client->write($bucket, $lines, $org);
+
+Auth::createUser('realtest', 'Real-test-password-123', 'admin');
+$userId = 1;
+$connId = ConnectionService::save(['name' => 'Real Influx', 'url' => $baseUrl, 'org' => $org, 'token' => $token]);
+$query = new QueryService($client);
+$baseInput = ['connection_id' => $connId, 'bucket' => $bucket, 'org' => $org];
+$dataFilters = ['bucket' => $bucket, 'measurement' => 'temperature', 'field' => '', 'tags' => [], 'value' => '', 'start' => $rangeStart, 'stop' => $rangeStop, 'org' => $org];
+
+TestRunner::$suite = 'REAL INFLUX';
+echo "REAL INFLUX TESTS\n";
+
+TestRunner::test('Metadata queries against a real InfluxDB', function () use ($query, $bucket): void {
+    $m = $query->measurements($bucket, '-365d');
+    foreach (['devices', 'energy', 'temperature'] as $name) {
+        t_true(in_array($name, $m, true), 'measurement ' . $name . ' missing: ' . json_encode($m));
+    }
+    $f = $query->fieldKeys($bucket, 'temperature', '-365d');
+    t_true(in_array('value', $f, true) && in_array('humidity', $f, true), 'fields ' . json_encode($f));
+    $tk = $query->tagKeys($bucket, 'temperature', '-365d');
+    t_true(in_array('host', $tk, true) && in_array('room', $tk, true), 'tag keys ' . json_encode($tk));
+    $tv = $query->tagValues($bucket, 'temperature', 'host', '-365d');
+    t_true(in_array('a', $tv, true) && in_array('b', $tv, true), 'tag values ' . json_encode($tv));
+});
+
+TestRunner::test('Read queries cover mixed value types and global limit', function () use ($query, $dataFilters): void {
+    $r = $query->queryData($dataFilters, 500);
+    t_same(6, count($r['rows']));
+    t_same(false, $r['has_more']);
+    // Find by type/host rather than a fixed time: the fixture time is dynamic.
+    $found = null;
+    foreach ($r['rows'] as $x) {
+        if ($x['field'] === 'value' && ($x['tags']['host'] ?? '') === 'a' && $x['value'] === 21.5) {
+            $found = $x;
+        }
+    }
+    t_true($found !== null);
+    t_same('float', $found['type']);
+    $devices = $query->queryData(array_merge($dataFilters, ['measurement' => 'devices']), 500);
+    t_same(7, count($devices['rows']));
+    $types = array_values(array_unique(array_column($devices['rows'], 'type')));
+    sort($types);
+    t_same(['bool', 'float', 'string', 'uint'], $types);
+    $limited = $query->queryData($dataFilters, 2);
+    t_same(2, count($limited['rows']));
+    t_same(true, $limited['has_more']);
+    $filtered = $query->queryData(array_merge($dataFilters, ['field' => 'value', 'tags' => ['host' => 'a']]), 500);
+    t_same(2, count($filtered['rows']));
+    $byValue = $query->queryData(array_merge($dataFilters, ['field' => 'value', 'value' => '21.5']), 500);
+    t_same(1, count($byValue['rows']));
+    t_same(21.5, $byValue['rows'][0]['value']);
+});
+
+TestRunner::test('Fetching all fields of a mixed-type point works', function () use ($query, $dataFilters): void {
+    $d = $query->queryData(array_merge($dataFilters, ['measurement' => 'devices', 'field' => 'active', 'tags' => ['device' => 'd1']]), 500);
+    t_same(1, count($d['rows']));
+    $point = $d['rows'][0];
+    $found = $query->fetchPoints($dataFilters['bucket'], [['time' => $point['time'], 'measurement' => $point['measurement'], 'tags' => $point['tags']]], true, $dataFilters['org']);
+    t_same(1, count($found));
+    $p = array_values($found)[0];
+    t_same(4, count($p['fields']));
+    t_same(true, $p['fields']['active']['value']);
+    t_same('uint', $p['fields']['count']['type']);
+    t_same('alpha', $p['fields']['label']['value']);
+});
+
+TestRunner::test('Real write: transform preview and apply preserve sibling fields', function () use ($query, $dataFilters, $baseInput, $userId): void {
+    $d = $query->queryData(array_merge($dataFilters, ['field' => 'value', 'tags' => ['host' => 'a']]), 500);
+    $target = null;
+    foreach ($d['rows'] as $x) {
+        if ($x['value'] === 21.5) {
+            $target = $x;
+        }
+    }
+    t_true($target !== null);
+    $p = OperationService::preview(array_merge($baseInput, [
+        'kind' => 'transform', 'selection' => [real_row_sel($target)],
+        'params' => ['operation' => 'multiply', 'operand' => '2', 'target_type' => ''],
+    ]), $userId);
+    t_same(true, $p['apply_allowed']);
+    t_same(21.5, $p['changes'][0]['before']);
+    t_same(43.0, $p['changes'][0]['after']);
+    $a = OperationService::apply($p['id'], $userId);
+    t_same(true, $a['ok']);
+    $after = $query->queryData(array_merge($dataFilters, ['field' => 'value']), 500);
+    t_true(real_find_row($after['rows'], $target['time'], 'value', ['host' => 'a'])['value'] === 43.0);
+    $hum = $query->queryData(array_merge($dataFilters, ['field' => 'humidity']), 500);
+    t_true(real_find_row($hum['rows'], $target['time'], 'humidity', ['host' => 'a'])['value'] === 40.0);
+});
+
+TestRunner::test('Real write: convert type, move timestamp, move measurement', function () use ($query, $dataFilters, $baseInput, $userId): void {
+    $energy = $query->queryData(array_merge($dataFilters, ['measurement' => 'energy', 'field' => 'counter']), 500);
+    $row = real_find_row($energy['rows'], $energy['rows'][0]['time'], 'counter');
+    $target = null;
+    foreach ($energy['rows'] as $x) {
+        if ($x['value'] === 100 && $x['tags']['device'] === 'meter1') {
+            $target = $x;
+        }
+    }
+    t_true($target !== null);
+    $p = OperationService::preview(array_merge($baseInput, [
+        'kind' => 'transform', 'selection' => [real_row_sel($target)],
+        'params' => ['operation' => 'convert', 'operand' => '', 'target_type' => 'float'],
+    ]), $userId);
+    t_same(true, $p['apply_allowed']);
+    t_same('float', $p['changes'][0]['after_type']);
+    t_contains('datatyp', strtolower(implode(' ', $p['warnings'])));
+    $convertApply = OperationService::apply($p['id'], $userId);
+    $energy = $query->queryData(array_merge($dataFilters, ['measurement' => 'energy', 'field' => 'counter']), 500);
+    $converted = real_find_row($energy['rows'], $target['time'], 'counter', ['device' => 'meter1']);
+    if ($convertApply['ok']) {
+        // Some InfluxDB/shard configurations permit a new type.
+        t_same('float', $converted['type']);
+        t_true(abs($converted['value'] - 100.0) < 1e-9);
+    } else {
+        // The common InfluxDB 2 behaviour: field type is established per shard
+        // and the write is rejected. The app must report this cleanly.
+        t_contains('Skrivningen', $convertApply['message']);
+        t_true(count($convertApply['errors']) >= 1);
+        t_same('int', $converted['type']);
+        t_same(100, $converted['value']);
+    }
+
+    $temp = $query->queryData(array_merge($dataFilters, ['field' => '']), 500);
+    // Use the later of the two a/kitchen timestamps (the 22.0 value point).
+    $movedTime = null;
+    foreach ($temp['rows'] as $r) {
+        if (($r['tags']['host'] ?? '') === 'a' && $r['value'] === 22.0) {
+            $movedTime = $r['time'];
+        }
+    }
+    t_true($movedTime !== null);
+    $pointRows = array_values(array_filter($temp['rows'], fn($r) => ($r['tags']['host'] ?? '') === 'a' && $r['time'] === $movedTime));
+    t_same(2, count($pointRows));
+    $p = OperationService::preview(array_merge($baseInput, [
+        'kind' => 'timestamp', 'selection' => array_map('real_row_sel', $pointRows),
+        'params' => ['mode' => 'add', 'delta_seconds' => '3600'],
+    ]), $userId);
+    t_same(true, $p['apply_allowed']);
+    $expectedNewTime = ns_to_rfc3339(rfc3339_to_ns($movedTime) + 3600_000_000_000);
+    t_same($expectedNewTime, $p['changes'][0]['new_time']);
+    t_same(true, OperationService::apply($p['id'], $userId)['ok']);
+    $temp = $query->queryData($dataFilters, 1000);
+    t_same(null, real_find_row($temp['rows'], $movedTime, 'value', ['host' => 'a']));
+    t_true(real_find_row($temp['rows'], $expectedNewTime, 'value', ['host' => 'a'])['value'] === 22.0);
+
+    $hostB = array_values(array_filter($temp['rows'], fn($r) => ($r['tags']['host'] ?? '') === 'b' && ($r['tags']['room'] ?? '') === 'kitchen'));
+    t_same(2, count($hostB));
+    $p = OperationService::preview(array_merge($baseInput, [
+        'kind' => 'measurement', 'selection' => array_map('real_row_sel', $hostB),
+        'params' => ['new_measurement' => 'temperature_archive'],
+    ]), $userId);
+    t_same(true, $p['apply_allowed']);
+    t_same(true, OperationService::apply($p['id'], $userId)['ok']);
+    $old = $query->queryData(array_merge($dataFilters, ['tags' => ['host' => 'b']]), 500);
+    t_same(0, count($old['rows']));
+    $new = $query->queryData(array_merge($dataFilters, ['measurement' => 'temperature_archive']), 500);
+    t_same(2, count($new['rows']));
+});
+
+TestRunner::test('Real write: collision blocks, copy to backup bucket, delete whole point', function () use ($query, $dataFilters, $baseInput, $userId, $bucket, $backupBucket): void {
+    $energy = $query->queryData(array_merge($dataFilters, ['measurement' => 'energy', 'field' => 'watts', 'tags' => ['device' => 'meter1']]), 500);
+    t_same(2, count($energy['rows']));
+    $earlier = $energy['rows'][count($energy['rows']) - 1];
+    $p = OperationService::preview(array_merge($baseInput, [
+        'kind' => 'timestamp', 'selection' => [real_row_sel($earlier)],
+        'params' => ['mode' => 'add', 'delta_seconds' => '3600'],
+    ]), $userId);
+    t_same(false, $p['apply_allowed']);
+    t_contains('finns redan', implode(' ', $p['errors']));
+
+    $devices = $query->queryData(array_merge($dataFilters, ['measurement' => 'devices', 'tags' => ['device' => 'd1']]), 500);
+    t_same(4, count($devices['rows']));
+    $p = OperationService::preview(array_merge($baseInput, [
+        'kind' => 'copy', 'selection' => array_map('real_row_sel', $devices['rows']),
+        'params' => ['target_bucket' => $backupBucket, 'target_measurement' => '', 'delta_seconds' => '0'],
+    ]), $userId);
+    t_same(true, $p['apply_allowed']);
+    $a = OperationService::apply($p['id'], $userId);
+    t_same(true, $a['ok']);
+    t_same(4, $a['fields_written']);
+    $backupData = $query->queryData(['bucket' => $backupBucket, 'measurement' => 'devices', 'field' => '', 'tags' => [], 'value' => '', 'start' => $dataFilters['start'], 'stop' => $dataFilters['stop'], 'org' => $dataFilters['org']], 500);
+    t_same(4, count($backupData['rows']));
+    t_same('alpha', real_find_row($backupData['rows'], $backupData['rows'][0]['time'], 'label')['value']);
+
+    $d2 = $query->queryData(array_merge($dataFilters, ['measurement' => 'devices', 'tags' => ['device' => 'd2']]), 500);
+    t_same(3, count($d2['rows']));
+    $p = OperationService::preview(array_merge($baseInput, [
+        'kind' => 'delete', 'selection' => [real_row_sel($d2['rows'][0])], 'params' => [],
+    ]), $userId);
+    t_same(1, $p['counts']['points']);
+    t_same(3, $p['counts']['fields']);
+    $a = OperationService::apply($p['id'], $userId);
+    t_same(true, $a['ok']);
+    t_same(1, $a['points_deleted']);
+    $after = $query->queryData(array_merge($dataFilters, ['measurement' => 'devices', 'tags' => ['device' => 'd2']]), 500);
+    t_same(0, count($after['rows']));
+});
+
+TestRunner::test('Real write: CSV import and export query round trip', function () use ($query, $dataFilters, $baseInput, $userId, $t12, $bucket): void {
+    $csv = "time,measurement,field,value,type,tags\n" .
+        $t12 . ",imported,val,9.5,float,\"{\"\"host\"\":\"\"im1\"\"}\"\n" .
+        $t12 . ",imported,flag,true,bool,\"{\"\"host\"\":\"\"im1\"\"}\"\n";
+    $p = OperationService::preview(array_merge($baseInput, ['kind' => 'import', 'format' => 'csv', 'data' => $csv]), $userId);
+    t_same(1, $p['counts']['points']);
+    t_same(2, $p['counts']['fields']);
+    t_same(true, $p['apply_allowed']);
+    $a = OperationService::apply($p['id'], $userId);
+    t_same(true, $a['ok']);
+    t_same(2, $a['fields_written']);
+    $d = $query->queryData(array_merge($dataFilters, ['measurement' => 'imported']), 500);
+    t_same(2, count($d['rows']));
+    t_same(9.5, real_find_row($d['rows'], $t12, 'val', ['host' => 'im1'])['value']);
+    t_same(true, real_find_row($d['rows'], $t12, 'flag', ['host' => 'im1'])['value']);
+
+    $temp = $query->exportToTemp(array_merge($dataFilters, ['measurement' => 'imported']), 1000);
+    $records = iterator_to_array(FluxCsv::streamRecords($temp), false);
+    fclose($temp);
+    t_same(2, count($records));
+    t_same(9.5, real_find_row($records, $t12, 'val', ['host' => 'im1'])['value']);
+});
+
+TestRunner::summary();

@@ -1,0 +1,32 @@
+{
+  "token": "secret-token-xyz",
+  "orgs": [
+    {"id": "org1", "name": "test-org", "description": "Testorganisation"}
+  ],
+  "buckets": [
+    {"id": "b1", "name": "metrics", "orgID": "org1", "description": "Test metrics", "type": "user", "retentionRules": []},
+    {"id": "b2", "name": "backup", "orgID": "org1", "description": "Copy target", "type": "user", "retentionRules": []},
+    {"id": "b3", "name": "empty", "orgID": "org1", "description": "Empty bucket", "type": "user", "retentionRules": []}
+  ],
+  "records": [
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "temperature", "field": "value", "value": 21.5, "type": "float", "tags": {"host": "a", "room": "kitchen"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "temperature", "field": "humidity", "value": 40.0, "type": "float", "tags": {"host": "a", "room": "kitchen"}},
+    {"bucket": "metrics", "time": "2026-01-15T11:00:00.000000000Z", "measurement": "temperature", "field": "value", "value": 22.0, "type": "float", "tags": {"host": "a", "room": "kitchen"}},
+    {"bucket": "metrics", "time": "2026-01-15T11:00:00.000000000Z", "measurement": "temperature", "field": "humidity", "value": 41.0, "type": "float", "tags": {"host": "a", "room": "kitchen"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "temperature", "field": "value", "value": 20.0, "type": "float", "tags": {"host": "b", "room": "kitchen"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "temperature", "field": "humidity", "value": 39.0, "type": "float", "tags": {"host": "b", "room": "kitchen"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "devices", "field": "active", "value": true, "type": "bool", "tags": {"device": "d1"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "devices", "field": "count", "value": 5, "type": "uint", "tags": {"device": "d1"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "devices", "field": "label", "value": "alpha", "type": "string", "tags": {"device": "d1"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "devices", "field": "temp", "value": 12.5, "type": "float", "tags": {"device": "d1"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "devices", "field": "active", "value": false, "type": "bool", "tags": {"device": "d2"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "devices", "field": "count", "value": 10, "type": "uint", "tags": {"device": "d2"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "devices", "field": "label", "value": "beta", "type": "string", "tags": {"device": "d2"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "energy", "field": "watts", "value": 123.4, "type": "float", "tags": {"device": "meter1"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "energy", "field": "counter", "value": 100, "type": "int", "tags": {"device": "meter1"}},
+    {"bucket": "metrics", "time": "2026-01-15T11:00:00.000000000Z", "measurement": "energy", "field": "watts", "value": 125.0, "type": "float", "tags": {"device": "meter1"}},
+    {"bucket": "metrics", "time": "2026-01-15T11:00:00.000000000Z", "measurement": "energy", "field": "counter", "value": 110, "type": "int", "tags": {"device": "meter1"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "energy", "field": "watts", "value": 50.5, "type": "float", "tags": {"device": "meter2"}},
+    {"bucket": "metrics", "time": "2026-01-15T10:00:00.000000000Z", "measurement": "energy", "field": "counter", "value": 50, "type": "int", "tags": {"device": "meter2"}}
+  ]
+}
