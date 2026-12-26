@@ -318,6 +318,22 @@
       return '<option value="' + c.id + '">' + esc(c.name) + '</option>';
     }).join('');
     sel.value = state.activeConnectionId ? String(state.activeConnectionId) : String(state.connections[0].id);
+    updateExploreScope();
+  }
+
+  function updateExploreScope() {
+    const target = $('exploreScope');
+    if (!target) return;
+    const connection = state.connections.find(function (item) { return item.id === state.activeConnectionId; });
+    const parts = [
+      [T('Anslutning'), connection ? connection.name : T('Ingen anslutning')],
+      [T('Organisation'), state.org || T('Ingen organisation vald')],
+      [T('Bucket'), state.bucket || T('Ingen bucket vald')],
+      [T('Measurement'), state.measurement || T('Ingen measurement vald')]
+    ];
+    target.innerHTML = parts.map(function (part) {
+      return '<span class="badge text-bg-light border"><span class="text-body-secondary">' + esc(part[0]) + ':</span> ' + esc(part[1]) + '</span>';
+    }).join('');
   }
 
   function showNoConnection() {
@@ -381,6 +397,7 @@
       return '<option value="' + esc(o.name) + '">' + esc(o.name) + '</option>';
     }).join('');
     if (state.org !== null) sel.value = state.org;
+    updateExploreScope();
   }
 
   async function loadBuckets() {
@@ -402,6 +419,7 @@
     } else {
       state.bucket = null;
     }
+    updateExploreScope();
     $('importBucketLabel').textContent = state.bucket || '–';
     await loadMeasurements();
   }
@@ -419,6 +437,7 @@
     if (!bucket || bucket === state.bucket) return;
     state.bucket = bucket;
     state.measurement = null;
+    updateExploreScope();
     state.rows = [];
     state.selected.clear();
     $('bucketSelect').value = bucket;
@@ -448,6 +467,7 @@
     clearTagFilters();
     if (!state.bucket) {
       state.measurement = null;
+      updateExploreScope();
       state.rows = [];
       if (state.table) state.table.clear().draw();
       $('resultSummary').textContent = T('Ingen bucket vald.');
@@ -467,6 +487,7 @@
       : '<option value="">' + esc(T('Inga measurements')) + '</option>';
     if (!names.length) {
       state.measurement = null;
+      updateExploreScope();
       state.rows = [];
       if (state.table) state.table.clear().draw();
       $('resultSummary').textContent = T('Inga measurements hittades i sökfönstret.');
@@ -476,6 +497,7 @@
     }
     state.measurement = (preferredName && names.indexOf(preferredName) >= 0) ? preferredName : names[0];
     sel.value = state.measurement;
+    updateExploreScope();
     await loadFieldsAndTags();
     await loadData();
     refreshRebuildForm();
@@ -876,6 +898,11 @@
     state.previewApplyKind = p.kind;
     $('previewTitle').textContent = p.title || T('Förhandsgranskning');
     $('previewSummary').textContent = previewSummary(p);
+    const measurements = [...new Set((p.changes || []).map(function (change) { return change.measurement; }).filter(Boolean))];
+    let scope = T('Anslutning') + ': ' + (p.connection_name || T('Aktiv anslutning')) + ' · ' + T('Bucket') + ': ' + (p.bucket || '–');
+    if (measurements.length) scope += ' · ' + T('Källa') + ': ' + measurements.slice(0, 3).join(', ') + (measurements.length > 3 ? ' +' + (measurements.length - 3) : '');
+    if (p.target_measurement) scope += ' → ' + T('Mål') + ': ' + p.target_measurement;
+    $('previewScope').textContent = scope;
     const counts = p.counts || {};
     const pointLabel = Number(counts.points || 0) === 1 ? T('datapunkt') : T('datapunkter');
     const fieldLabel = Number(counts.fields || 0) === 1 ? T('field-värde') : T('field-värden');
@@ -2105,6 +2132,7 @@
     });
     $('measurementSelect').addEventListener('change', async function () {
       state.measurement = this.value || null;
+      updateExploreScope();
       clearTagFilters();
       state.selected.clear();
       state.rows = [];

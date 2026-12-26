@@ -301,6 +301,11 @@ body:not(.auth-page) {
   font-size: 0.98rem;
   line-height: 1.5;
 }
+.explore-scope { display:flex; flex-wrap:wrap; gap:.45rem; margin-top:.75rem; }
+.explore-scope .badge { font-weight:500; }
+.filter-group-label { color:var(--bs-secondary-color); font-size:.72rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+.filter-group-row { padding-bottom:.85rem; border-bottom:1px solid var(--bs-border-color-translucent); }
+.preview-scope { padding:.65rem .8rem; border-left:.25rem solid var(--bs-primary); border-radius:.25rem; background:var(--bs-tertiary-bg); }
 
 .card-kicker {
   margin-bottom: 0.12rem;
