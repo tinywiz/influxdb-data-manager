@@ -485,7 +485,8 @@ function mock_line_parts(string $line): array
     }
     if (count($parts) !== 3) {
         throw new RuntimeException('Line protocol must have 3 space-separated parts (got ' . count($parts)
-            . ', length ' . strlen($line) . ', hex ' . bin2hex($line) . '): ' . $line);
+            . ', length ' . strlen($line) . ', hex ' . bin2hex($line)
+            . ', parts ' . json_encode($parts) . ', php ' . PHP_VERSION . '): ' . $line);
     }
     return $parts;
 }
