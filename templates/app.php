@@ -162,6 +162,24 @@
        </select>
       </div>
      </div>
+     <div class="time-range-tools mt-3">
+      <div class="time-presets" role="group" aria-label="Snabbval för tidsintervall">
+       <span class="time-tools-label">Visa senaste</span>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="1d">24 h</button>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="7d">7 dagar</button>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="30d">30 dagar</button>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="90d">90 dagar</button>
+       <button class="btn btn-sm btn-outline-secondary" type="button" data-time-range="1y">1 år</button>
+      </div>
+      <div class="time-shift-controls">
+       <label class="time-tools-label" for="timeShiftUnit">Flytta intervallet</label>
+       <button id="shiftTimeBack" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Flytta intervallet bakåt">−</button>
+       <select id="timeShiftUnit" class="form-select form-select-sm" aria-label="Steg för tidsförflyttning">
+        <option value="day">Dag</option><option value="week">Vecka</option><option value="month">Månad</option><option value="year">År</option>
+       </select>
+       <button id="shiftTimeForward" class="btn btn-sm btn-outline-secondary" type="button" aria-label="Flytta intervallet framåt">+</button>
+      </div>
+     </div>
      <div class="filter-group-label mt-3">Ytterligare filter</div>
      <div class="row g-2 align-items-end mt-1 filter-group-row">
       <div class="col-12 col-lg-3">

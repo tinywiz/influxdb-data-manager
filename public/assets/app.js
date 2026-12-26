@@ -106,6 +106,61 @@
     $('stopTime').value = toLocalInput(now);
   }
 
+  function parseLocalDate(id) {
+    const value = $(id).value;
+    const date = value ? new Date(value) : null;
+    return date && !isNaN(date.getTime()) ? date : null;
+  }
+
+  function setTimeRange(start, stop, fetchData) {
+    $('startTime').value = toLocalInput(start);
+    $('stopTime').value = toLocalInput(stop);
+    if (fetchData && state.measurement) loadData();
+  }
+
+  function applyTimePreset(preset) {
+    const stop = new Date();
+    const start = new Date(stop);
+    if (preset === '1y') start.setFullYear(start.getFullYear() - 1);
+    else {
+      const amount = Number.parseInt(preset, 10);
+      if (!Number.isFinite(amount) || amount < 1) return;
+      start.setDate(start.getDate() - amount);
+    }
+    setTimeRange(start, stop, true);
+  }
+
+  function shiftCalendar(date, unit, amount) {
+    const moved = new Date(date);
+    if (unit === 'day') moved.setDate(moved.getDate() + amount);
+    else if (unit === 'week') moved.setDate(moved.getDate() + amount * 7);
+    else if (unit === 'month') {
+      const day = moved.getDate();
+      moved.setDate(1);
+      moved.setMonth(moved.getMonth() + amount);
+      const lastDay = new Date(moved.getFullYear(), moved.getMonth() + 1, 0).getDate();
+      moved.setDate(Math.min(day, lastDay));
+    } else if (unit === 'year') {
+      const month = moved.getMonth(), day = moved.getDate();
+      moved.setDate(1);
+      moved.setFullYear(moved.getFullYear() + amount);
+      moved.setMonth(month);
+      const lastDay = new Date(moved.getFullYear(), month + 1, 0).getDate();
+      moved.setDate(Math.min(day, lastDay));
+    }
+    return moved;
+  }
+
+  function shiftTimeRange(direction) {
+    const start = parseLocalDate('startTime'), stop = parseLocalDate('stopTime');
+    if (!start || !stop || stop <= start) {
+      notify(T('Ange ett giltigt Från/Till-intervall innan du flyttar det.'), 'warning');
+      return;
+    }
+    const unit = $('timeShiftUnit').value;
+    setTimeRange(shiftCalendar(start, unit, direction), shiftCalendar(stop, unit, direction), true);
+  }
+
   const timeFormatter = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
   function fmtTime(iso) {
@@ -2122,6 +2177,11 @@
   }
 
   function bindFilters() {
+    document.querySelectorAll('[data-time-range]').forEach(function (button) {
+      button.addEventListener('click', function () { applyTimePreset(button.dataset.timeRange); });
+    });
+    $('shiftTimeBack').addEventListener('click', function () { shiftTimeRange(-1); });
+    $('shiftTimeForward').addEventListener('click', function () { shiftTimeRange(1); });
     $('addTagFilter').addEventListener('click', addTagFilterRow);
     $('loadDataBtn').addEventListener('click', loadData);
     $('resetFiltersBtn').addEventListener('click', async function () {

@@ -305,6 +305,10 @@ body:not(.auth-page) {
 .explore-scope .badge { font-weight:500; }
 .filter-group-label { color:var(--bs-secondary-color); font-size:.72rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
 .filter-group-row { padding-bottom:.85rem; border-bottom:1px solid var(--bs-border-color-translucent); }
+.time-range-tools { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; padding:.75rem; border:1px solid var(--bs-border-color-translucent); border-radius:.65rem; background:var(--bs-tertiary-bg); }
+.time-presets,.time-shift-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+.time-tools-label { color:var(--bs-secondary-color); font-size:.78rem; font-weight:600; margin-right:.2rem; }
+.time-shift-controls select { width:auto; min-width:7rem; }
 .preview-scope { padding:.65rem .8rem; border-left:.25rem solid var(--bs-primary); border-radius:.25rem; background:var(--bs-tertiary-bg); }
 
 .card-kicker {
