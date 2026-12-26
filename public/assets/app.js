@@ -217,7 +217,13 @@
       window.location.reload();
       throw new Error(T('Din inloggning har gått ut.'));
     }
-    if (!data) throw new Error(T('Ogiltigt svar från servern (HTTP {status}).', { status: res.status }));
+    if (!data) {
+      const type = (res.headers.get('Content-Type') || '').toLowerCase();
+      const hint = res.status >= 500
+        ? T('Servern returnerade en felsida i stället för appens JSON-svar. Felet kan ha uppstått innan API-felhanteringen, till exempel vid PHP-start eller databasåtkomst. Kontrollera PHP-/Apache- eller containerloggen.')
+        : T('Servern returnerade ett tomt eller ogiltigt API-svar. Kontrollera PHP-/Apache- eller containerloggen om problemet fortsätter.');
+      throw new Error(T('Ogiltigt svar från servern (HTTP {status}, {type}). ', { status: res.status, type: type || T('okänd innehållstyp') }) + hint);
+    }
     if (!res.ok || data.error) throw new Error(data.error || T('Något gick fel (HTTP {status}).', { status: res.status }));
     return data;
   }
@@ -240,7 +246,10 @@
     const isDownload = (res.headers.get('Content-Disposition') || '').toLowerCase().indexOf('attachment') === 0;
     if (!res.ok || (ct.indexOf('application/json') === 0 && !isDownload)) {
       let message = T('Nedladdningen misslyckades (HTTP {status}).', { status: res.status });
-      try { const j = await res.json(); if (j && j.error) message = j.error; } catch (e) { /* ignore */ }
+      try { const j = await res.json(); if (j && j.error) message = j.error; }
+      catch (e) {
+        if (res.status >= 500) message += ' ' + T('Servern returnerade ingen JSON-förklaring. Kontrollera PHP-/Apache- eller containerloggen.');
+      }
       throw new Error(message);
     }
     return { blob: await res.blob(), filename: filenameFromDisposition(res.headers.get('Content-Disposition'), 'download') };
