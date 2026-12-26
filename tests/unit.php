@@ -202,7 +202,7 @@ TestRunner::test('Credential encryption and password backup envelope', function 
 
 TestRunner::test('Database schema, users, roles and last-admin protection', function (): void {
     t_true(Database::pdo()->query("SELECT name FROM sqlite_master WHERE type='table' AND name='users'")->fetchColumn() !== false);
-    t_same(2, (int)Database::pdo()->query('PRAGMA user_version')->fetchColumn());
+    t_same(3, (int)Database::pdo()->query('PRAGMA user_version')->fetchColumn());
     t_true(Database::pdo()->query("SELECT name FROM sqlite_master WHERE type='table' AND name='rebuild_jobs'")->fetchColumn() !== false);
     t_true(Auth::setupRequired());
     $id = Auth::createUser('admin', 'correct-horse-battery', 'admin');
@@ -277,14 +277,30 @@ TestRunner::test('Encrypted settings backup hides secrets and decrypts to the ri
     t_same(0, (int)Database::pdo()->query('SELECT COUNT(*) FROM rebuild_jobs')->fetchColumn());
 });
 
-TestRunner::test('Schema v1 database upgrades to v2 and creates rebuild_jobs', function () use ($tmp): void {
+TestRunner::test('Schema v1 database upgrades to v3 and creates rebuild_jobs', function () use ($tmp): void {
     $path = $tmp . '/schema-v1-upgrade.sqlite';
     $pdo = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     $pdo->exec('PRAGMA user_version = 1');
     $migration = new ReflectionMethod(Database::class, 'migrate');
     $migration->invoke(null, $pdo);
-    t_same(2, (int)$pdo->query('PRAGMA user_version')->fetchColumn());
+    t_same(3, (int)$pdo->query('PRAGMA user_version')->fetchColumn());
     t_true($pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='rebuild_jobs'")->fetchColumn() !== false);
+    $columns = array_column($pdo->query('PRAGMA table_info(rebuild_jobs)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+    t_true(in_array('field_map', $columns, true));
+});
+
+TestRunner::test('Schema v2 rebuild job migrates its field into field_map', function () use ($tmp): void {
+    $path = $tmp . '/schema-v2-upgrade.sqlite';
+    $pdo = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $pdo->exec('CREATE TABLE rebuild_jobs (id TEXT PRIMARY KEY, field TEXT NOT NULL, target_type TEXT NOT NULL)');
+    $pdo->exec("INSERT INTO rebuild_jobs VALUES ('job1', 'reading', 'float'), ('job2', '', '')");
+    $pdo->exec('PRAGMA user_version = 2');
+    $migration = new ReflectionMethod(Database::class, 'migrate');
+    $migration->invoke(null, $pdo);
+    t_same(3, (int)$pdo->query('PRAGMA user_version')->fetchColumn());
+    $rows = $pdo->query('SELECT id, field_map FROM rebuild_jobs ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
+    t_same(['reading' => 'float'], json_decode((string)$rows['job1'], true));
+    t_same([], json_decode((string)$rows['job2'], true));
 });
 
 TestRunner::test('English localization catalog translates messages, HTML and attributes', function (): void {

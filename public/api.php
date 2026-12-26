@@ -386,6 +386,12 @@ try {
                 (string)($b['confirm_name'] ?? '')
             ));
 
+        case 'measurement.delete':
+            api_method('POST');
+            $user = Auth::requireRole('admin');
+            $b = body_json();
+            json_out(MeasurementDeleteService::delete($b, (int)$user['id']));
+
         case 'users':
             api_method('GET');
             Auth::requireRole('admin');

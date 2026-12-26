@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Guarded measurement rebuild: copy one whole measurement into a staging
- * measurement in the same bucket while changing one field's data type.
+ * measurement in the same bucket while changing one or more fields' data types.
  *
  * InfluxDB field types are immutable per measurement/field/shard. A staging
  * measurement starts with fresh schema and can therefore hold the new type.
@@ -18,9 +18,86 @@ final class MeasurementRebuildService
     public const WINDOW_DEFAULT = 604800;
     public const WINDOW_ALLOWED = [3600, 21600, 86400, 604800, 2592000];
     private const MAX_WINDOWS = 10000;
+    private const MAX_CONVERSIONS = 50;
     private const LOCK_SECONDS = 300;
     private const DIGEST_ZERO = '0000000000000000000000000000000000000000000000000000000000000000';
     public const STATUSES = ['running', 'failed', 'verified', 'activated', 'done', 'cancelled'];
+
+    /**
+     * Accept the new conversions map/list, or the legacy single field payload.
+     * An empty map is valid: it copies a measurement unchanged (useful to
+     * restore an original measurement name after a verified rebuild).
+     *
+     * @return array<string,string>
+     */
+    private static function normaliseConversions(array $input): array
+    {
+        $map = [];
+        $raw = $input['conversions'] ?? null;
+        if (is_array($raw)) {
+            foreach ($raw as $key => $value) {
+                if (is_array($value)) {
+                    $field = trim((string)($value['field'] ?? ''));
+                    $target = trim((string)($value['target_type'] ?? $value['type'] ?? ''));
+                } elseif (is_string($value)) {
+                    $field = trim((string)$key);
+                    $target = trim($value);
+                } else {
+                    throw new InvalidArgumentException(t('Ogiltig field-konvertering.'));
+                }
+                if ($field === '') {
+                    throw new InvalidArgumentException(t('Välj field för varje konvertering.'));
+                }
+                $field = validate_field_key($field);
+                if (!in_array($target, ValueTransformer::TYPES, true)) {
+                    throw new InvalidArgumentException(t('Välj en giltig måltyp (float, int, uint, bool eller string).'));
+                }
+                if (isset($map[$field])) {
+                    throw new InvalidArgumentException(t('Fieldet "{field}" förekommer flera gånger i konverteringslistan.', ['field' => $field]));
+                }
+                $map[$field] = $target;
+            }
+        } elseif ($raw !== null) {
+            throw new InvalidArgumentException(t('Ogiltig konverteringslista.'));
+        } else {
+            $legacyField = trim((string)($input['field'] ?? ''));
+            $legacyType = (string)($input['target_type'] ?? '');
+            if ($legacyField !== '' || $legacyType !== '') {
+                if ($legacyField === '') {
+                    throw new InvalidArgumentException(t('Välj field för varje konvertering.'));
+                }
+                $legacyField = validate_field_key($legacyField);
+                if (!in_array($legacyType, ValueTransformer::TYPES, true)) {
+                    throw new InvalidArgumentException(t('Välj en giltig måltyp (float, int, uint, bool eller string).'));
+                }
+                $map[$legacyField] = $legacyType;
+            }
+        }
+        if (count($map) > self::MAX_CONVERSIONS) {
+            throw new InvalidArgumentException(t('För många field-konverteringar (max {max}).', ['max' => self::MAX_CONVERSIONS]));
+        }
+        return $map;
+    }
+
+    /** @return array<string,string> */
+    private static function jobConversions(array $job): array
+    {
+        $decoded = json_decode((string)($job['field_map'] ?? ''), true);
+        if (!is_array($decoded)) {
+            $decoded = [];
+        }
+        $map = [];
+        foreach ($decoded as $field => $type) {
+            if (is_string($type) && in_array($type, ValueTransformer::TYPES, true)) {
+                $map[(string)$field] = $type;
+            }
+        }
+        if ($map === [] && trim((string)($job['field'] ?? '')) !== ''
+            && in_array((string)($job['target_type'] ?? ''), ValueTransformer::TYPES, true)) {
+            $map[(string)$job['field']] = (string)$job['target_type'];
+        }
+        return $map;
+    }
 
     /** @return array<string,mixed> */
     public static function start(array $input, int $userId): array
@@ -41,11 +118,9 @@ final class MeasurementRebuildService
         if ($staging === $source) {
             throw new InvalidArgumentException(t('Staging-measurementen måste ha ett annat namn än källan.'));
         }
-        $field = validate_field_key((string)($input['field'] ?? ''));
-        $targetType = (string)($input['target_type'] ?? '');
-        if (!in_array($targetType, ValueTransformer::TYPES, true)) {
-            throw new InvalidArgumentException(t('Välj en giltig måltyp (float, int, uint, bool eller string).'));
-        }
+        $conversions = self::normaliseConversions($input);
+        $field = (string)(array_key_first($conversions) ?? '');
+        $targetType = $field === '' ? '' : (string)$conversions[$field];
         $window = (int)($input['window_seconds'] ?? self::WINDOW_DEFAULT);
         if (!in_array($window, self::WINDOW_ALLOWED, true)) {
             throw new InvalidArgumentException(t('Ogiltigt tidsfönster.'));
@@ -55,8 +130,10 @@ final class MeasurementRebuildService
         if ($sourceBounds === null) {
             throw new InvalidArgumentException(t('Käll-measurementen innehåller inga datapunkter.'));
         }
-        if (self::timeBounds($client, $bucket, $source, $org, $field) === null) {
-            throw new InvalidArgumentException(t('Fieldet "') . $field . t('" finns inte i käll-measurementen.'));
+        foreach ($conversions as $convertField => $_targetType) {
+            if (self::timeBounds($client, $bucket, $source, $org, $convertField) === null) {
+                throw new InvalidArgumentException(t('Fieldet "') . $convertField . t('" finns inte i käll-measurementen.'));
+            }
         }
         if (self::timeBounds($client, $bucket, $staging, $org, null) !== null) {
             throw new ApiException(t('Staging-measurementen "') . $staging . t('" finns redan eller innehåller data. Välj ett annat namn.'), 409);
@@ -97,17 +174,18 @@ final class MeasurementRebuildService
         ];
         Database::pdo()->prepare(
             'INSERT INTO rebuild_jobs
-             (id, user_id, connection_id, org, bucket, source_measurement, staging_measurement, field, target_type,
+             (id, user_id, connection_id, org, bucket, source_measurement, staging_measurement, field, target_type, field_map,
               window_seconds, range_start_ns, range_end_ns, phase, window_index, total_windows, state, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)'
         )->execute([
             $id, $userId, $connectionId, $org, $bucket, $source, $staging, $field, $targetType,
+            json_encode($conversions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             $window, $rangeStart, $rangeEnd, 'copy', $totalWindows,
             json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'running', $now, $now,
         ]);
         Audit::log('rebuild.start', [
             'id' => $id, 'bucket' => $bucket, 'source' => $source, 'staging' => $staging,
-            'field' => $field, 'target_type' => $targetType, 'windows' => $totalWindows,
+            'field' => $field, 'target_type' => $targetType, 'conversions' => $conversions, 'windows' => $totalWindows,
         ]);
         return self::view(self::requireOwned($id, $userId));
     }
@@ -171,6 +249,11 @@ final class MeasurementRebuildService
             return null;
         }
         return [$first, $last];
+    }
+
+    public static function measurementExists(InfluxClient $client, string $bucket, string $measurement, string $org): bool
+    {
+        return self::timeBounds($client, $bucket, $measurement, $org, null) !== null;
     }
 
     private static function boundQuery(InfluxClient $client, string $flux, string $org): ?int
@@ -266,8 +349,10 @@ final class MeasurementRebuildService
             $state['cursor_ns'] = $cursor;
             $job['window_index'] = $index;
             if ($cursor >= $rangeEnd) {
-                if ((int)($state['expected_counts'][(string)$job['field']] ?? 0) < 1) {
-                    throw new RuntimeException(t('Fieldet "') . $job['field'] . t('" hittades inte i källdatan.'));
+                foreach (self::jobConversions($job) as $convertField => $_targetType) {
+                    if ((int)($state['expected_counts'][$convertField] ?? 0) < 1) {
+                        throw new RuntimeException(t('Fieldet "') . $convertField . t('" hittades inte i källdatan.'));
+                    }
                 }
                 $stagingBounds = self::timeBounds($client, $bucket, (string)$job['staging_measurement'], $org, null);
                 if ($stagingBounds === null || $stagingBounds[0] !== $rangeStart || $stagingBounds[1] !== $rangeEnd - 1) {
@@ -350,6 +435,7 @@ final class MeasurementRebuildService
 
     private static function copyWindow(InfluxClient $client, array $job, array &$state, string $startIso, string $stopIso): void
     {
+        $conversions = self::jobConversions($job);
         $fx = self::windowFlux($job, $startIso, $stopIso, (string)$job['source_measurement']);
         $temp = $client->queryCsvToTemp($fx, (string)$job['org']);
         $lines = [];
@@ -368,9 +454,10 @@ final class MeasurementRebuildService
                 $value = $record['value'];
                 $state['source_rows'] = (int)($state['source_rows'] ?? 0) + 1;
                 $state['source_types'][$field][$type] = (int)($state['source_types'][$field][$type] ?? 0) + 1;
-                if ($field === (string)$job['field']) {
+                if (array_key_exists($field, $conversions)) {
+                    $targetType = $conversions[$field];
                     try {
-                        $converted = ValueTransformer::apply($value, $type, 'convert', null, (string)$job['target_type']);
+                        $converted = ValueTransformer::apply($value, $type, 'convert', null, $targetType);
                     } catch (InvalidArgumentException $e) {
                         $rawValue = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
                         if (!is_string($rawValue)) {
@@ -412,14 +499,15 @@ final class MeasurementRebuildService
 
     private static function validateWindow(InfluxClient $client, array $job, array &$state, string $startIso, string $stopIso): void
     {
+        $conversions = self::jobConversions($job);
         $fx = self::windowFlux($job, $startIso, $stopIso, (string)$job['staging_measurement']);
         $temp = $client->queryCsvToTemp($fx, (string)$job['org']);
         try {
             foreach (FluxCsv::streamRecords($temp) as $record) {
                 $field = (string)$record['field'];
-                if ($field === (string)$job['field'] && (string)$record['type'] !== (string)$job['target_type']) {
+                if (array_key_exists($field, $conversions) && (string)$record['type'] !== $conversions[$field]) {
                     throw new RuntimeException(
-                        t('Staging-fieldet "') . $field . t('" har typen ') . $record['type'] . t(' istället för ') . $job['target_type'] . t(' vid ') . $record['time'] . '.'
+                        t('Staging-fieldet "') . $field . t('" har typen ') . $record['type'] . t(' istället för ') . $conversions[$field] . t(' vid ') . $record['time'] . '.'
                     );
                 }
                 $state['actual_counts'][$field] = (int)($state['actual_counts'][$field] ?? 0) + 1;
@@ -481,6 +569,7 @@ final class MeasurementRebuildService
         if (!is_array($state)) {
             $state = [];
         }
+        $conversions = self::jobConversions($job);
         $expected = self::sortCounts($state['expected_counts'] ?? []);
         $actual = self::sortCounts($state['actual_counts'] ?? []);
         $fields = array_unique(array_merge(array_keys($expected), array_keys($actual)));
@@ -517,6 +606,8 @@ final class MeasurementRebuildService
             'staging_measurement' => (string)$job['staging_measurement'],
             'field' => (string)$job['field'],
             'target_type' => (string)$job['target_type'],
+            'conversions' => $conversions,
+            'conversion_count' => count($conversions),
             'window_seconds' => (int)$job['window_seconds'],
             'total_windows' => (int)$job['total_windows'],
             'window_index' => (int)$job['window_index'],

@@ -77,6 +77,7 @@
       formSource: null,
       deleteJobId: null
     },
+    deleteMeasurement: null,
   };
 
   const COLORS = ['#0d6efd', '#20c997', '#fd7e14', '#6f42c1', '#d63384', '#0dcaf0', '#ffc107', '#198754', '#dc3545', '#6c757d', '#3d8bfd', '#75b798', '#f59f00', '#a370f7', '#e685b5', '#3dd5f3'];
@@ -1479,6 +1480,54 @@
     return (state.activeConnectionId || '') + '|' + (state.org || '') + '|' + (state.bucket || '') + '|' + (state.measurement || '');
   }
 
+  function rebuildTypeOptions(selected) {
+    return ['float', 'int', 'uint', 'bool', 'string'].map(function (type) {
+      const label = { float: 'Float', int: 'Integer', uint: 'Unsigned integer', bool: 'Boolean', string: 'String' }[type];
+      return '<option value="' + type + '"' + (type === (selected || 'float') ? ' selected' : '') + '>' + esc(T(label)) + '</option>';
+    }).join('');
+  }
+
+  function addRebuildConversionRow(field, targetType) {
+    const wrap = $('rebuildConversions');
+    if (!wrap) return;
+    const row = document.createElement('div');
+    row.className = 'rebuild-conversion-row d-flex gap-2 align-items-center';
+    row.innerHTML = '<input class="form-control form-control-sm rebuild-conversion-field" list="rebuildFieldList" maxlength="255" autocomplete="off" placeholder="' +
+      esc(T('Välj eller skriv field')) + '" aria-label="' + esc(T('Field att konvertera')) + '" value="' + esc(field || '') + '">' +
+      '<select class="form-select form-select-sm rebuild-conversion-type" aria-label="' + esc(T('Ny datatyp')) + '">' + rebuildTypeOptions(targetType) + '</select>' +
+      '<button class="btn btn-sm btn-outline-danger rebuild-remove-conversion" type="button" aria-label="' + esc(T('Ta bort konvertering')) + '" title="' + esc(T('Ta bort konvertering')) + '">×</button>';
+    wrap.appendChild(row);
+    row.querySelector('.rebuild-remove-conversion').addEventListener('click', function () { row.remove(); });
+  }
+
+  function collectRebuildConversions() {
+    const map = {};
+    let error = '';
+    document.querySelectorAll('#rebuildConversions .rebuild-conversion-row').forEach(function (row) {
+      const field = row.querySelector('.rebuild-conversion-field').value.trim();
+      const type = row.querySelector('.rebuild-conversion-type').value;
+      if (!field) return;
+      if (Object.prototype.hasOwnProperty.call(map, field)) {
+        error = T('Fieldet "{field}" finns redan i konverteringslistan.', { field: field });
+        return;
+      }
+      map[field] = type;
+    });
+    return { map: map, error: error };
+  }
+
+  function rebuildConversionsSummary(job) {
+    const entries = Object.entries(job.conversions || {});
+    if (!entries.length) return T('Inga typkonverteringar');
+    const shown = entries.slice(0, 3).map(function (entry) { return entry[0] + ' → ' + entry[1]; });
+    return shown.join(', ') + (entries.length > 3 ? ' +' + (entries.length - 3) : '');
+  }
+
+  function updateRebuildStartState() {
+    if (!$('rebuildStartBtn')) return;
+    $('rebuildStartBtn').disabled = !(state.bucket && state.measurement) || !$('rebuildSourceStopped').checked;
+  }
+
   function refreshRebuildForm() {
     if (!isAdmin || !$('rebuildSourceLabel')) return;
     const hasSource = !!(state.bucket && state.measurement);
@@ -1489,11 +1538,11 @@
     const key = rebuildSourceKey();
     if (state.rebuild.formSource !== key) {
       state.rebuild.formSource = key;
-      const chosen = (state.fields.indexOf($('fieldSelect').value) >= 0) ? $('fieldSelect').value : (state.fields[0] || '');
-      $('rebuildField').value = chosen;
+      $('rebuildConversions').innerHTML = '';
       $('rebuildStaging').value = state.measurement ? rebuildDefaultStaging(state.measurement) : '';
+      $('rebuildSourceStopped').checked = false;
     }
-    $('rebuildStartBtn').disabled = !hasSource;
+    updateRebuildStartState();
   }
 
   function renderRebuildJobs() {
@@ -1504,7 +1553,7 @@
       return '<tr class="' + active.trim() + '">' +
         '<td class="text-nowrap small">' + esc(fmtTime(job.created_at)) + '</td>' +
         '<td class="small">' + esc(job.source_measurement) + ' → ' + esc(job.staging_measurement) + '</td>' +
-        '<td class="small"><code>' + esc(job.field) + '</code> → ' + esc(job.target_type) + '</td>' +
+        '<td class="small">' + esc(rebuildConversionsSummary(job)) + '</td>' +
         '<td>' + rebuildStatusBadge(job.status) + '</td>' +
         '<td class="text-end"><button class="btn btn-sm btn-outline-secondary" type="button" data-rebuild-action="view" data-rebuild-id="' + esc(job.id) + '">' + esc(T('Visa')) + '</button></td></tr>';
     }).join('') || '<tr><td colspan="5" class="text-body-secondary small">' + esc(T('Inga rebuild-jobb ännu.')) + '</td></tr>';
@@ -1548,10 +1597,13 @@
     }
     $('rebuildProgressText').textContent = progressText;
 
+    const conversionBadges = Object.keys(job.conversions || {}).map(function (field) {
+      return '<span class="badge text-bg-light"><code>' + esc(field) + '</code> → ' + esc(job.conversions[field]) + '</span>';
+    }).join('');
     $('rebuildJobMeta').innerHTML =
       '<div class="d-flex flex-wrap gap-2 mb-2">' +
       '<span class="badge text-bg-light">' + esc(job.bucket) + '</span>' +
-      '<span class="badge text-bg-light"><code>' + esc(job.field) + '</code> → ' + esc(job.target_type) + '</span>' +
+      (conversionBadges || '<span class="badge text-bg-light">' + esc(T('Inga typkonverteringar')) + '</span>') +
       '<span class="badge text-bg-light">' + esc(T('fönster')) + ' ' + esc(job.window_seconds) + ' s</span></div>' +
       '<div class="text-body-secondary">' + esc(T('Intervall: ')) + esc(fmtTime(job.range_start)) + ' – ' + esc(fmtTime(job.range_end)) +
       ' · ' + esc(job.total_windows) + esc(T(' tidsfönster')) + '</div>';
@@ -1684,6 +1736,8 @@
     const openBtn = $('openMigrationBtn');
     if (openBtn) openBtn.addEventListener('click', function () { showSection('migration'); window.scrollTo({ top: 0, behavior: 'smooth' }); });
     $('rebuildRefreshJobsBtn').addEventListener('click', function () { loadRebuildJobs().catch(showError); });
+    $('rebuildAddConversionBtn').addEventListener('click', function () { addRebuildConversionRow('', 'float'); });
+    $('rebuildSourceStopped').addEventListener('change', updateRebuildStartState);
     $('rebuildStartBtn').addEventListener('click', async function () {
       if (!state.bucket || !state.measurement) {
         notify(T('Välj bucket och measurement i Utforska först.'), 'warning');
@@ -1693,19 +1747,30 @@
         notify(T('Ett rebuild-jobb körs redan. Vänta tills det är klart.'), 'warning');
         return;
       }
-      const field = $('rebuildField').value.trim();
       const staging = $('rebuildStaging').value.trim();
-      const target = $('rebuildTargetType').value;
-      if (!field || !staging) {
-        notify(T('Ange både field och staging-measurement.'), 'warning');
+      if (!staging) {
+        notify(T('Ange en staging-measurement.'), 'warning');
         return;
       }
       if (staging === state.measurement) {
         notify(T('Staging-measurementen måste ha ett annat namn än källan.'), 'warning');
         return;
       }
-      if (!window.confirm(T('Starta en staging-ombyggnad av "{source}" till "{staging}"?\n\nAlla fields, taggar och tidsstämplar kopieras och fieldet "{field}" konverteras till {target}. Källan ändras inte.', {
-        source: state.measurement, staging: staging, field: field, target: target
+      if (!$('rebuildSourceStopped').checked) {
+        notify(T('Bekräfta att datainsamlingen är stoppad innan du startar.'), 'warning');
+        return;
+      }
+      const conversionResult = collectRebuildConversions();
+      if (conversionResult.error) {
+        notify(conversionResult.error, 'warning');
+        return;
+      }
+      const conversions = conversionResult.map;
+      const conversionSummary = Object.keys(conversions).map(function (field) {
+        return field + ' → ' + conversions[field];
+      }).join(', ') || T('Inga typkonverteringar');
+      if (!window.confirm(T('Starta en staging-ombyggnad av "{source}" till "{staging}"?\n\nHar du stoppat datainsamlingen?\n{conversions}\n\nAlla fields, taggar och tidsstämplar kopieras. Källan ändras inte.', {
+        source: state.measurement, staging: staging, conversions: conversionSummary
       }))) return;
       $('rebuildStartBtn').disabled = true;
       try {
@@ -1713,16 +1778,17 @@
           return api('rebuild.start', {
             connection_id: state.activeConnectionId, org: state.org, bucket: state.bucket,
             source_measurement: state.measurement, staging_measurement: staging,
-            field: field, target_type: target, window_seconds: Number($('rebuildWindow').value)
+            conversions: conversions, window_seconds: Number($('rebuildWindow').value)
           }, 'POST');
         }, T('Skapar rebuild-jobb…'));
+        $('rebuildSourceStopped').checked = false;
         setRebuildJob(job);
         await loadRebuildJobs();
         driveRebuild(job.id).catch(showError);
       } catch (e) {
         showError(e);
       } finally {
-        $('rebuildStartBtn').disabled = false;
+        updateRebuildStartState();
       }
     });
     $('rebuildJobsBody').addEventListener('click', function (ev) {
@@ -1803,6 +1869,66 @@
       } catch (e) {
         showError(e);
         $('rebuildDeleteConfirmBtn').disabled = false;
+      }
+    });
+
+    function updateDeleteMeasurementConfirmState() {
+      const target = state.deleteMeasurement;
+      $('deleteMeasurementConfirmBtn').disabled = !target ||
+        $('deleteMeasurementInput').value !== target.measurement ||
+        !$('deleteMeasurementStopped').checked;
+    }
+
+    $('openDeleteMeasurementBtn').addEventListener('click', function () {
+      if (!state.bucket || !state.measurement) {
+        notify(T('Välj bucket och measurement i Utforska först.'), 'warning');
+        return;
+      }
+      if (state.rebuild.driving) {
+        notify(T('Ett rebuild-jobb körs redan. Vänta tills det är klart.'), 'warning');
+        return;
+      }
+      state.deleteMeasurement = {
+        connectionId: state.activeConnectionId, org: state.org,
+        bucket: state.bucket, measurement: state.measurement
+      };
+      $('deleteMeasurementNameLabel').textContent = state.measurement;
+      $('deleteMeasurementBucketLabel').textContent = state.bucket;
+      $('deleteMeasurementExpectedName').textContent = state.measurement;
+      $('deleteMeasurementInput').value = '';
+      $('deleteMeasurementStopped').checked = false;
+      updateDeleteMeasurementConfirmState();
+      bootstrap.Modal.getOrCreateInstance($('deleteMeasurementModal')).show();
+      setTimeout(function () { $('deleteMeasurementInput').focus(); }, 300);
+    });
+    $('deleteMeasurementInput').addEventListener('input', updateDeleteMeasurementConfirmState);
+    $('deleteMeasurementStopped').addEventListener('change', updateDeleteMeasurementConfirmState);
+    $('deleteMeasurementConfirmBtn').addEventListener('click', async function () {
+      const target = state.deleteMeasurement;
+      if (!target || $('deleteMeasurementInput').value !== target.measurement || !$('deleteMeasurementStopped').checked) return;
+      $('deleteMeasurementConfirmBtn').disabled = true;
+      try {
+        const result = await withBusy(function () {
+          return api('measurement.delete', {
+            connection_id: target.connectionId, org: target.org, bucket: target.bucket,
+            measurement: target.measurement, confirm_name: target.measurement
+          }, 'POST');
+        }, T('Tar bort measurementen…'));
+        bootstrap.Modal.getOrCreateInstance($('deleteMeasurementModal')).hide();
+        state.deleteMeasurement = null;
+        await loadMeasurements();
+        refreshRebuildForm();
+        const stillThere = Array.from($('measurementSelect').options).some(function (option) {
+          return option.value === target.measurement;
+        });
+        if (stillThere) {
+          notify(T('Measurementen finns kvar – troligen skriver en datakälla fortfarande till den. Stoppa datainsamlingen och försök igen.'), 'warning', 15000);
+        } else {
+          notify(result.message || T('Measurementen "{measurement}" har tagits bort.', { measurement: target.measurement }), 'success', 9000);
+        }
+      } catch (e) {
+        showError(e);
+        updateDeleteMeasurementConfirmState();
       }
     });
   }

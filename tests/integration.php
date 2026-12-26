@@ -241,7 +241,7 @@ TestRunner::test('Fresh install shows setup; setup is CSRF-protected and logs in
     t_same(false, $s['authenticated']);
     t_same(true, $s['setup_required']);
     t_same($app->csrf, $s['csrf']);
-    t_same('1.2.0', $s['version']);
+    t_same('1.3.0', $s['version']);
 
     jassert($app->postJson('setup', ['username' => 'admin', 'password' => $S->password], false), 403);
     t_same(0, (int)(new PDO('sqlite:' . $S->tmp . '/appdata/app.sqlite'))->query('SELECT COUNT(*) FROM users')->fetchColumn());
@@ -353,6 +353,12 @@ TestRunner::test('English localization: switch, translated UI/API and persisted 
     $bad = $en->postJson('connections.save', ['name' => 'Bad connection', 'url' => 'not-a-url', 'org' => 'test-org', 'token' => 'x']);
     t_same(422, $bad['status']);
     t_contains('Enter a valid InfluxDB URL', (string)($bad['json']['error'] ?? ''));
+    $badDelete = $en->postJson('measurement.delete', [
+        'connection_id' => $S->connId, 'org' => 'test-org', 'bucket' => 'metrics',
+        'measurement' => 'temperature', 'confirm_name' => 'temperature_typo',
+    ]);
+    t_same(422, $badDelete['status']);
+    t_contains('The confirmation must exactly match the measurement name.', (string)($badDelete['json']['error'] ?? ''));
 
     $data = jassert($en->getJson('data', [
         'bucket' => 'metrics', 'measurement' => 'temperature', 'start' => '2026-01-15T09:00:00Z',
@@ -921,6 +927,113 @@ TestRunner::test('Rebuild measurement: staging copy, verified type change, activ
 
     $anon = new HttpClient($S->appBase, $S->tmp . '/anon3.cookies');
     t_same(401, $anon->getJson('rebuild.jobs')['status']);
+});
+
+TestRunner::test('Rebuild measurement: several conversions in one staging job, then pure-copy rename', function () use ($app, $S): void {
+    $rows = [
+        ['time' => '2026-01-17T10:00:00Z', 'measurement' => 'rebuild_multi', 'field' => 'temp', 'value' => '21.5', 'type' => 'string', 'tags' => ['host' => 'm']],
+        ['time' => '2026-01-17T10:00:00Z', 'measurement' => 'rebuild_multi', 'field' => 'count', 'value' => '7', 'type' => 'string', 'tags' => ['host' => 'm']],
+        ['time' => '2026-01-17T10:00:00Z', 'measurement' => 'rebuild_multi', 'field' => 'label', 'value' => 'alpha', 'type' => 'string', 'tags' => ['host' => 'm']],
+        ['time' => '2026-01-17T11:00:00Z', 'measurement' => 'rebuild_multi', 'field' => 'temp', 'value' => '22.5', 'type' => 'string', 'tags' => ['host' => 'm']],
+        ['time' => '2026-01-17T11:00:00Z', 'measurement' => 'rebuild_multi', 'field' => 'count', 'value' => '8', 'type' => 'string', 'tags' => ['host' => 'm']],
+        ['time' => '2026-01-17T11:00:00Z', 'measurement' => 'rebuild_multi', 'field' => 'label', 'value' => 'beta', 'type' => 'string', 'tags' => ['host' => 'm']],
+    ];
+    $imp = jassert($app->postJson('preview', [
+        'connection_id' => $S->connId, 'bucket' => 'metrics', 'org' => 'test-org', 'kind' => 'import',
+        'format' => 'json', 'data' => json_encode($rows),
+    ]));
+    jassert($app->postJson('preview.apply', ['id' => $imp['id']]));
+    $range = ['bucket' => 'metrics', 'start' => '2026-01-17T09:00:00Z', 'stop' => '2026-01-17T13:00:00Z', 'org' => 'test-org', 'limit' => 500];
+    $base = ['connection_id' => $S->connId, 'org' => 'test-org', 'bucket' => 'metrics',
+        'source_measurement' => 'rebuild_multi', 'window_seconds' => 86400];
+    $duplicate = $app->postJson('rebuild.start', array_merge($base, [
+        'staging_measurement' => 'rebuild_multi_dup', 'conversions' => [
+            ['field' => 'temp', 'target_type' => 'float'],
+            ['field' => 'temp', 'target_type' => 'int'],
+        ],
+    ]));
+    t_same(422, $duplicate['status']);
+
+    $job = jassert($app->postJson('rebuild.start', array_merge($base, [
+        'staging_measurement' => 'rebuild_multi_stg',
+        'conversions' => ['temp' => 'float', 'count' => 'int'],
+    ])));
+    t_same(['temp' => 'float', 'count' => 'int'], $job['conversions']);
+    t_same(2, $job['conversion_count']);
+    t_same('temp', $job['field']);
+    t_same('float', $job['target_type']);
+    $steps = 0;
+    while ($job['status'] === 'running' && $steps < 10) {
+        $job = jassert($app->postJson('rebuild.step', ['id' => $job['id']]));
+        $steps++;
+    }
+    t_same('verified', $job['status'], 'multi-field rebuild failed: ' . ($job['error'] ?? ''));
+    t_same(6, $job['source_rows']);
+    t_same(4, $job['converted_rows']);
+    $stg = jassert($app->getJson('data', array_merge($range, ['measurement' => 'rebuild_multi_stg'])));
+    t_same(6, $stg['count']);
+    t_same(21.5, find_row($stg['rows'], '2026-01-17T10:00:00.000000000Z', 'temp', ['host' => 'm'])['value']);
+    t_same('float', find_row($stg['rows'], '2026-01-17T10:00:00.000000000Z', 'temp', ['host' => 'm'])['type']);
+    t_same(7, find_row($stg['rows'], '2026-01-17T10:00:00.000000000Z', 'count', ['host' => 'm'])['value']);
+    t_same('int', find_row($stg['rows'], '2026-01-17T10:00:00.000000000Z', 'count', ['host' => 'm'])['type']);
+    t_same('alpha', find_row($stg['rows'], '2026-01-17T10:00:00.000000000Z', 'label', ['host' => 'm'])['value']);
+
+    $job = jassert($app->postJson('rebuild.activate', ['id' => $job['id']]));
+    t_same('activated', $job['status']);
+    $job = jassert($app->postJson('rebuild.delete-source', ['id' => $job['id'], 'confirm_name' => 'rebuild_multi']));
+    t_same('done', $job['status']);
+
+    // Empty conversion map = copy all fields unchanged and restore the old name.
+    $copy = jassert($app->postJson('rebuild.start', array_merge($base, [
+        'source_measurement' => 'rebuild_multi_stg', 'staging_measurement' => 'rebuild_multi', 'conversions' => [],
+    ])));
+    t_same([], $copy['conversions']);
+    t_same(0, $copy['conversion_count']);
+    $steps = 0;
+    while ($copy['status'] === 'running' && $steps < 10) {
+        $copy = jassert($app->postJson('rebuild.step', ['id' => $copy['id']]));
+        $steps++;
+    }
+    t_same('verified', $copy['status'], 'pure-copy rebuild failed: ' . ($copy['error'] ?? ''));
+    t_same(0, $copy['converted_rows']);
+    $copy = jassert($app->postJson('rebuild.activate', ['id' => $copy['id']]));
+    $copy = jassert($app->postJson('rebuild.delete-source', ['id' => $copy['id'], 'confirm_name' => 'rebuild_multi_stg']));
+    t_same('done', $copy['status']);
+    $renamed = jassert($app->getJson('data', array_merge($range, ['measurement' => 'rebuild_multi'])));
+    t_same(6, $renamed['count']);
+    t_same('float', find_row($renamed['rows'], '2026-01-17T10:00:00.000000000Z', 'temp', ['host' => 'm'])['type']);
+    t_same(0, jassert($app->getJson('data', array_merge($range, ['measurement' => 'rebuild_multi_stg'])))['count']);
+});
+
+TestRunner::test('Delete measurement requires exact confirmation and removes all points', function () use ($app, $S): void {
+    $rows = [
+        ['time' => '2026-01-18T10:00:00Z', 'measurement' => 'delete_me', 'field' => 'temp', 'value' => 21.5, 'type' => 'float', 'tags' => ['host' => 'd']],
+        ['time' => '2026-01-18T10:00:00Z', 'measurement' => 'delete_me', 'field' => 'count', 'value' => 7, 'type' => 'int', 'tags' => ['host' => 'd']],
+        ['time' => '2026-01-18T11:00:00Z', 'measurement' => 'delete_me', 'field' => 'temp', 'value' => 22.5, 'type' => 'float', 'tags' => ['host' => 'd']],
+        ['time' => '2026-01-18T11:00:00Z', 'measurement' => 'delete_me', 'field' => 'count', 'value' => 8, 'type' => 'int', 'tags' => ['host' => 'd']],
+    ];
+    $imp = jassert($app->postJson('preview', [
+        'connection_id' => $S->connId, 'bucket' => 'metrics', 'org' => 'test-org', 'kind' => 'import',
+        'format' => 'json', 'data' => json_encode($rows),
+    ]));
+    jassert($app->postJson('preview.apply', ['id' => $imp['id']]));
+    $range = ['bucket' => 'metrics', 'start' => '2026-01-18T09:00:00Z', 'stop' => '2026-01-18T13:00:00Z', 'org' => 'test-org', 'limit' => 500];
+    t_same(4, jassert($app->getJson('data', array_merge($range, ['measurement' => 'delete_me'])))['count']);
+    $payload = ['connection_id' => $S->connId, 'org' => 'test-org', 'bucket' => 'metrics',
+        'measurement' => 'delete_me', 'confirm_name' => 'delete_me_typo'];
+    $bad = $app->postJson('measurement.delete', $payload);
+    t_same(422, $bad['status']);
+    t_contains('Bekräftelsen måste exakt matcha measurementens namn.', (string)($bad['json']['error'] ?? ''));
+    t_same(4, jassert($app->getJson('data', array_merge($range, ['measurement' => 'delete_me'])))['count']);
+    $ok = jassert($app->postJson('measurement.delete', array_merge($payload, ['confirm_name' => 'delete_me'])));
+    t_same(true, $ok['ok']);
+    t_same('delete_me', $ok['measurement']);
+    t_same(0, jassert($app->getJson('data', array_merge($range, ['measurement' => 'delete_me'])))['count']);
+    $again = $app->postJson('measurement.delete', array_merge($payload, ['confirm_name' => 'delete_me']));
+    t_same(404, $again['status']);
+    $anon = new HttpClient($S->appBase, $S->tmp . '/anon-delete-measurement.cookies');
+    $anon->csrf = jassert($anon->getJson('session'))['csrf'];
+    t_same(401, $anon->postJson('measurement.delete', array_merge($payload, ['confirm_name' => 'delete_me']))['status']);
 });
 
 // Print server logs on failure before cleanup.

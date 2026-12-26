@@ -435,4 +435,72 @@ TestRunner::test('Real rebuild: staging measurement changes a field type and val
     t_same(0, count($query->queryData(array_merge($dataFilters, ['measurement' => 'retype_bad_stg']), 500)['rows']));
 });
 
+TestRunner::test('Real rebuild: multiple field conversions, pure-copy rename and explicit measurement delete', function () use ($query, $dataFilters, $baseInput, $userId, $t10, $t11, $client, $org, $bucket): void {
+    $client->write($bucket, [
+        line_protocol_point('multi_src', ['host' => 'm1'], [
+            ['field' => 'reading', 'value' => '21.5', 'type' => 'string'],
+            ['field' => 'count', 'value' => '7', 'type' => 'string'],
+            ['field' => 'label', 'value' => 'alpha', 'type' => 'string'],
+        ], rfc3339_to_ns($t10)),
+        line_protocol_point('multi_src', ['host' => 'm1'], [
+            ['field' => 'reading', 'value' => '22.5', 'type' => 'string'],
+            ['field' => 'count', 'value' => '8', 'type' => 'string'],
+            ['field' => 'label', 'value' => 'beta', 'type' => 'string'],
+        ], rfc3339_to_ns($t11)),
+    ], $org);
+    $job = MeasurementRebuildService::start(array_merge($baseInput, [
+        'source_measurement' => 'multi_src', 'staging_measurement' => 'multi_src_stg',
+        'conversions' => ['reading' => 'float', 'count' => 'int'], 'window_seconds' => 86400,
+    ]), $userId);
+    t_same(['reading' => 'float', 'count' => 'int'], $job['conversions']);
+    $forSteps = 0;
+    while ($job['status'] === 'running' && $forSteps < 20) {
+        $job = MeasurementRebuildService::step($job['id'], $userId);
+        $forSteps++;
+    }
+    t_same('verified', $job['status'], 'real multi rebuild failed: ' . ($job['error'] ?? ''));
+    t_same(4, $job['converted_rows']);
+    $stg = $query->queryData(array_merge($dataFilters, ['measurement' => 'multi_src_stg']), 500);
+    t_same('float', real_find_row($stg['rows'], $t10, 'reading', ['host' => 'm1'])['type']);
+    t_same(7, real_find_row($stg['rows'], $t10, 'count', ['host' => 'm1'])['value']);
+    t_same('string', real_find_row($stg['rows'], $t10, 'label', ['host' => 'm1'])['type']);
+    MeasurementRebuildService::activate($job['id'], $userId);
+    MeasurementRebuildService::deleteSource($job['id'], $userId, 'multi_src');
+
+    // An empty conversions map is a validated, unchanged pure copy.
+    $copy = MeasurementRebuildService::start(array_merge($baseInput, [
+        'source_measurement' => 'multi_src_stg', 'staging_measurement' => 'multi_src',
+        'conversions' => [], 'window_seconds' => 86400,
+    ]), $userId);
+    t_same([], $copy['conversions']);
+    $forSteps = 0;
+    while ($copy['status'] === 'running' && $forSteps < 20) {
+        $copy = MeasurementRebuildService::step($copy['id'], $userId);
+        $forSteps++;
+    }
+    t_same('verified', $copy['status'], 'real pure copy failed: ' . ($copy['error'] ?? ''));
+    t_same(0, $copy['converted_rows']);
+    MeasurementRebuildService::activate($copy['id'], $userId);
+    MeasurementRebuildService::deleteSource($copy['id'], $userId, 'multi_src_stg');
+    $restored = $query->queryData(array_merge($dataFilters, ['measurement' => 'multi_src']), 500);
+    t_same(6, count($restored['rows']));
+    t_same('float', real_find_row($restored['rows'], $t11, 'reading', ['host' => 'm1'])['type']);
+    t_same(8, real_find_row($restored['rows'], $t11, 'count', ['host' => 'm1'])['value']);
+
+    $deleted = MeasurementDeleteService::delete(array_merge($baseInput, [
+        'measurement' => 'multi_src', 'confirm_name' => 'multi_src',
+    ]), $userId);
+    t_same(true, $deleted['ok']);
+    t_same(0, count($query->queryData(array_merge($dataFilters, ['measurement' => 'multi_src']), 500)['rows']));
+    $notFound = false;
+    try {
+        MeasurementDeleteService::delete(array_merge($baseInput, [
+            'measurement' => 'multi_src', 'confirm_name' => 'multi_src',
+        ]), $userId);
+    } catch (ApiException $e) {
+        $notFound = $e->status === 404;
+    }
+    t_same(true, $notFound);
+});
+
 TestRunner::summary();

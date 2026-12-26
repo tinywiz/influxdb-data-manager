@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 final class Database
 {
-    public const SCHEMA_VERSION = 2;
+    public const SCHEMA_VERSION = 3;
     private static ?PDO $pdo = null;
     private static ?string $path = null;
 
@@ -151,6 +151,18 @@ CREATE TABLE rebuild_jobs (
 CREATE INDEX rebuild_jobs_user_idx ON rebuild_jobs(user_id, created_at);
 CREATE INDEX rebuild_jobs_status_idx ON rebuild_jobs(status);
 SQL);
+            }
+            if ($version < 3) {
+                $pdo->exec("ALTER TABLE rebuild_jobs ADD COLUMN field_map TEXT NOT NULL DEFAULT '{}'");
+                // Existing v2 jobs converted exactly one field. Preserve that
+                // conversion as a one-entry map for the multi-field format.
+                $rows = $pdo->query('SELECT id, field, target_type FROM rebuild_jobs')->fetchAll();
+                $update = $pdo->prepare('UPDATE rebuild_jobs SET field_map = ? WHERE id = ?');
+                foreach ($rows as $row) {
+                    $field = (string)$row['field'];
+                    $map = $field === '' ? [] : [$field => (string)$row['target_type']];
+                    $update->execute([json_encode($map, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $row['id']]);
+                }
             }
             $pdo->exec('PRAGMA user_version = ' . self::SCHEMA_VERSION);
             $pdo->commit();

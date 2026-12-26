@@ -3,6 +3,41 @@
 All notable changes to InfluxDB Data Manager are documented here. The project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] – 2026-12-26
+
+### Added
+
+- **Multiple field conversions in one rebuild job.** The Migrering form now
+  lets an administrator add several `field → data type` rows. All conversions
+  share the same staging measurement, time windows, validation and activation
+  step. Up to 50 fields are supported per job; duplicate fields are rejected.
+  The job view/list shows all configured conversions.
+- **Pure-copy rebuild / validated rename path.** Leaving the conversion list
+  empty copies all fields unchanged (still validated and activated
+  explicitly). This makes moving staged data back to an old measurement name
+  possible without another single-field conversion.
+- **Guarded Delete measurement** for administrators: an Utforska toolbar
+  action opens a confirmation dialog showing bucket/measurement and requiring
+  the exact measurement name plus an explicit “I have stopped data
+  collection” checkbox. The new `measurement.delete` API deletes all points
+  with the full-range InfluxDB Delete API, rejects missing measurements with
+  404 and writes a `measurement.delete` audit entry.
+- **Stop-data-collection reminder** in the migration form: a prominent warning
+  and a required checkbox, with the Start button disabled until confirmed
+  (and a confirmation dialog mentioning data collection). This reduces the
+  chance that active writers recreate the old measurement or corrupt the
+  cutover.
+- Database schema v3 adds a `field_map` JSON map to `rebuild_jobs`; v1/v2
+  databases migrate automatically and previous single-field jobs are converted
+  to one-entry maps. Configuration backups from schema v1–v3 remain restorable.
+
+### Tests
+
+- Unit, mock HTTP integration and real InfluxDB coverage for multi-field
+  conversions, pure-copy renames, delete measurement confirmation/removal and
+  schema v2→v3 migration. English and Swedish browser smoke tests cover the
+  new form, confirmation reminder and delete dialog.
+
 ## [1.2.0] – 2026-12-26
 
 ### Added
@@ -177,6 +212,7 @@ preview with a hardened, installable and testable administration tool.
 - Browser UI has no full automated browser test in CI; the HTTP API, core PHP
   logic and real Docker start/restart are covered by automated tests.
 
+[1.3.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.3.0
 [1.2.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.2.0
 [1.1.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.1.0
 [1.0.0]: https://github.com/tinywiz/influxdb-data-manager/releases/tag/v1.0.0

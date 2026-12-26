@@ -126,6 +126,7 @@
     <button id="exportCsvBtn" class="btn btn-outline-success btn-sm" type="button">Exportera CSV</button>
     <button id="exportJsonBtn" class="btn btn-outline-success btn-sm" type="button">Exportera JSON</button>
     <?php if ($isAdmin): ?><button id="openMigrationBtn" class="btn btn-outline-warning btn-sm" type="button">Bygg om measurement…</button><?php endif; ?>
+    <?php if ($isAdmin): ?><button id="openDeleteMeasurementBtn" class="btn btn-outline-danger btn-sm" type="button">Ta bort measurement…</button><?php endif; ?>
    </div>
 
    <div class="card shadow-sm mb-3">
@@ -189,9 +190,9 @@
  <?php if ($isAdmin): ?>
  <section class="app-section d-none" id="section-migration">
   <div class="alert alert-warning small">
-   <strong>Avancerat – schemaändring.</strong> En staging-measurement skapas i samma bucket med samma taggar, tidsstämplar och alla fields.
+   <strong>Viktigt – stoppa datainsamlingen innan du börjar.</strong> En staging-measurement skapas i samma bucket med samma taggar, tidsstämplar och alla fields.
    Ett valt field konverteras till en ny datatyp. Käll-measurementen ändras inte förrän du uttryckligen tar bort den efter verifiering.
-   Pausa skrivningar mot mätningen under tiden. Kräver administratörsroll.
+   Stäng av datainsamling och andra skrivare mot källan under tiden; annars kan den gamla measurementen återskapas eller valideringen misslyckas. Kräver administratörsroll.
   </div>
   <div class="row g-3">
    <div class="col-xl-4">
@@ -208,16 +209,11 @@
        <div class="form-text">Nytt namn i samma bucket. Måste vara tomt på data.</div>
       </div>
       <div class="mb-2">
-       <label class="form-label" for="rebuildField">Field att konvertera</label>
-       <input id="rebuildField" class="form-control" list="rebuildFieldList" maxlength="255" autocomplete="off" placeholder="Välj eller skriv field">
+       <div class="form-label">Field-konverteringar <span class="text-body-secondary fw-normal">(valfritt)</span></div>
+       <div id="rebuildConversions" class="vstack gap-2"></div>
+       <button id="rebuildAddConversionBtn" class="btn btn-sm btn-outline-secondary mt-2" type="button">+ Lägg till field-konvertering</button>
        <datalist id="rebuildFieldList"></datalist>
-      </div>
-      <div class="mb-2">
-       <label class="form-label" for="rebuildTargetType">Ny datatyp</label>
-       <select id="rebuildTargetType" class="form-select">
-        <option value="float">Float</option><option value="int">Integer</option><option value="uint">Unsigned integer</option>
-        <option value="bool">Boolean</option><option value="string">String</option>
-       </select>
+       <div class="form-text">Ett field per rad. Lämna listan tom för att kopiera alla fields oförändrade – till exempel för att återanvända ett measurementnamn.</div>
       </div>
       <div class="mb-3">
        <label class="form-label" for="rebuildWindow">Tidsfönster per steg</label>
@@ -226,7 +222,11 @@
        </select>
        <div class="form-text">Mindre fönster ger kortare steg. Alla tider för mätningen täcks av jobbet.</div>
       </div>
-      <button id="rebuildStartBtn" class="btn btn-warning w-100" type="button">Starta staging-ombyggnad</button>
+      <div class="form-check mb-2">
+       <input class="form-check-input" type="checkbox" id="rebuildSourceStopped">
+       <label class="form-check-label small" for="rebuildSourceStopped">Jag har stoppat datainsamlingen mot den här measurementen tills ombyggnaden är klar.</label>
+      </div>
+      <button id="rebuildStartBtn" class="btn btn-warning w-100" type="button" disabled>Starta staging-ombyggnad</button>
       <div class="form-text mt-2">Alla fields kopieras. Värden som inte kan konverteras stoppar jobbet och rapporteras. Inget skrivs över förrän du aktiverar den verifierade staging-measurementen.</div>
      </div>
     </div>
@@ -536,6 +536,24 @@
    <input id="rebuildDeleteInput" class="form-control" autocomplete="off" spellcheck="false">
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button><button id="rebuildDeleteConfirmBtn" class="btn btn-danger" type="button" disabled>Ta bort permanent</button></div>
+ </div></div>
+</div>
+
+<div class="modal fade" id="deleteMeasurementModal" tabindex="-1" aria-hidden="true">
+ <div class="modal-dialog"><div class="modal-content">
+  <div class="modal-header"><h2 class="modal-title fs-5">Ta bort measurement</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Stäng"></button></div>
+  <div class="modal-body">
+   <div class="alert alert-danger small">Detta raderar all data i measurementen <strong id="deleteMeasurementNameLabel"></strong> i bucket <strong id="deleteMeasurementBucketLabel"></strong> – alla fields, taggar och tidpunkter. Åtgärden kan inte ångras.</div>
+   <div class="alert alert-warning small"><strong>Stoppa datainsamlingen först.</strong> Om en skrivare fortsätter skicka data till measurementen återskapas den direkt efter raderingen.</div>
+   <p class="small mb-2">Skriv measurementens namn <code id="deleteMeasurementExpectedName"></code> för att bekräfta.</p>
+   <label class="visually-hidden" for="deleteMeasurementInput">Bekräfta measurementens namn</label>
+   <input id="deleteMeasurementInput" class="form-control" autocomplete="off" spellcheck="false">
+   <div class="form-check mt-2">
+    <input class="form-check-input" type="checkbox" id="deleteMeasurementStopped">
+    <label class="form-check-label small" for="deleteMeasurementStopped">Jag har stoppat datainsamlingen mot den här measurementen.</label>
+   </div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Avbryt</button><button id="deleteMeasurementConfirmBtn" class="btn btn-danger" type="button" disabled>Ta bort measurement permanent</button></div>
  </div></div>
 </div>
 

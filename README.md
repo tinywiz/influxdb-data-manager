@@ -5,7 +5,7 @@ time-series data, correct values safely, move or copy points, import/export
 CSV/JSON and keep an audit trail – with authentication, roles and encrypted
 credential storage.
 
-Version 1.2.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
+Version 1.3.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · Docker
 
 > This tool can change and delete production data. Every mutation is shown as a
 > server-side preview before it can be applied. Read
@@ -30,10 +30,15 @@ Version 1.2.0 · PHP 8.3+ · SQLite · Bootstrap 5 · DataTables · Chart.js · 
   before/after values, destination identities, warnings and blocking errors.
   Previews are stored server-side, expire after 15 minutes and are single-use.
 - **Guarded measurement rebuild** (admin): copy one whole measurement into a
-  staging measurement in the same bucket while converting one field to a new
-  type. Data is processed in bounded time windows, validated by per-field
-  counts and a SHA-256 checksum, then explicitly activated. The old measurement
-  is only removed after a typed-name confirmation.
+  staging measurement in the same bucket while converting one or **several
+  fields** to chosen data types in the same job. An empty conversion list
+  copies everything unchanged (a validated rename path). Data is processed in
+  bounded time windows, validated by per-field counts and a SHA-256 checksum,
+  then explicitly activated. The old measurement is only removed after a
+  typed-name confirmation.
+- **Delete measurement** (admin): delete all points in one measurement with a
+  typed-name confirmation and an explicit reminder to stop data collection
+  first. If a writer keeps sending data, the measurement is recreated.
 - **Swedish and English UI**: switch language from the navbar or sign-in page.
   The choice is stored per user and in a cookie; `APP_LANGUAGE` sets a server
   default and browser `Accept-Language` is used on first visit. Static pages,
@@ -124,8 +129,8 @@ docker run -d --name influxdb-data-manager --restart unless-stopped \
   ghcr.io/tinywiz/influxdb-data-manager:latest
 ```
 
-Tags published by the workflow: `latest` (main / releases), `v1.2.0` (release
-tag), `1.2.0`, `1.2`, plus branch and `sha-` tags. Use a pinned version tag for
+Tags published by the workflow: `latest` (main / releases), `v1.3.0` (release
+tag), `1.3.0`, `1.3`, plus branch and `sha-` tags. Use a pinned version tag for
 reproducible deployments.
 
 ## Configuration
@@ -298,13 +303,16 @@ the same bucket; other measurements in the bucket are not copied.
 
 1. In **Utforska**, select the source bucket and measurement. Open
    **Bygg om measurement…** (or **Migrering**).
-2. Choose a new staging name (prefilled, must not exist), the field to
-   convert, its new type and the time window used per step. Click
-   **Starta staging-ombyggnad**.
+2. Choose a new staging name (prefilled, must not exist), optionally add one
+   or more **field conversions** (field → new type) and choose the time window
+   used per step. Leaving the conversion list empty copies all fields
+   unchanged; it is the recommended way to get back to an old measurement
+   name. Before clicking **Starta staging-ombyggnad**, tick the reminder that
+   data collection is stopped — the button is disabled until you do.
 3. The job copies *all* fields, tags and timestamps to the staging measurement
-   over time windows. The chosen field is converted; all other fields keep
-   their original type. Start with the full measurement range shown in the
-   job.
+   over time windows. Every chosen field is converted; all other fields keep
+   their original type. Several conversions share one staging measurement and
+   one validation pass. Start with the full measurement range shown in the job.
 4. When copying is complete, the job validates the staging measurement against
    what was read from the source: rows per field, target type, time bounds and
    an order-independent SHA-256 checksum of every `time, field, type, value,
@@ -322,8 +330,8 @@ The old measurement is never changed during copying or validation. A value
 that cannot be converted (for example `offline` when changing string to
 float) stops the job with a concrete field/time/value message and leaves the
 source intact; the partially written staging measurement can be removed with
-**Ta bort staging**. Job state and per-field progress are stored in the
-`rebuild_jobs` SQLite table (database schema v2). After a page reload or a
+**Ta bort staging**. Job state, the field conversion map and per-field progress
+are stored in the `rebuild_jobs` SQLite table (database schema v3). After a page reload or a
 paused transfer, choose the job in the latest-jobs table and click
 **Fortsätt jobbet**. Jobs are not part of the encrypted configuration backup;
 restoring a configuration backup clears rebuild jobs.
@@ -331,7 +339,8 @@ restoring a configuration backup clears rebuild jobs.
 Important boundaries:
 
 - Stop producers and other writers against the measurement while a rebuild
-  runs. This is not a transaction or a snapshot: validation proves that
+  runs. The migration form requires confirming that data collection is stopped
+  before a job can start. This is not a transaction or a snapshot: validation proves that
   staging matches the source rows that were read, but a write made after its
   time window has been copied is not detected and will be missing from
   staging. Writes made to the old measurement after verification are removed
@@ -340,16 +349,32 @@ Important boundaries:
   swap a measurement, so dashboards, tasks and external clients must be
   pointed to it. If the old name must remain, plan a maintenance window and a
   later same-name re-import; do not expect an in-place rename.
-- A job handles one field. Run another rebuild from the staging result for
-  additional fields. The range is capped at 10 000 time windows; choose a
-  larger window for extremely sparse/long ranges. If a step times out at your
-  proxy, choose a smaller window and start a new job.
+- A job can convert up to 50 fields in one staging measurement; all chosen
+  conversions are applied during the same copy and validated together. A field
+  can appear only once in a job. The range is capped at 10 000 time windows;
+  choose a larger window for extremely sparse/long ranges. If a step times out
+  at your proxy, choose a smaller window and start a new job.
 - The supported time range follows InfluxDB's nanosecond limits but is
   slightly narrower at the extreme lower and upper boundaries.
 - The feature is admin-only because activating and deleting data are guarded
   by explicit, audited actions. The connection token still needs write and
   delete permission on the bucket (the same permission the normal edit
   features need).
+
+### Delete measurement
+
+Administrators can select a bucket and measurement in Utforska and click
+**Ta bort measurement…**. The dialog shows the bucket and measurement name and
+requires the exact measurement name plus a checked confirmation that data
+collection has been stopped. Deletion uses the InfluxDB Delete API over the
+full supported time range: every field, tag and point in that measurement is
+removed. The audit log records `measurement.delete`.
+
+This is irreversible and does not remove the bucket. InfluxDB measurements are
+only data: if CumulusMX, Telegraf, Home Assistant or another writer is still
+sending points with that measurement name, it is recreated immediately after
+deletion. Stop the writer first, and use a new bucket if you cannot pause it.
+The action returns an error when the measurement contains no data.
 
 ### Import and export formats
 
@@ -627,9 +652,12 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
   **Migrering** rebuild solves that by creating a staging measurement, but it
   cannot rename or atomically swap a measurement and must be run with writers
   paused.
-- A rebuild handles one field per job, copies a whole measurement, and uses a
-  new measurement name. Jobs themselves are not included in configuration
+- A rebuild can convert several fields per job, copies a whole measurement,
+  and uses a new measurement name. Jobs themselves are not included in configuration
   backups.
+- Measurement deletion removes all points in one measurement; there is no
+  partial measurement delete. An active writer recreates the measurement on
+  its next write.
 - Configuration backups exclude time-series data; use native InfluxDB backup.
 - The SQLite snapshot must be restored manually (the encrypted configuration
   backup has in-app restore).
@@ -645,9 +673,10 @@ it through `FluxCsv`. All state lives in SQLite via PDO prepared statements.
 
 ## Version history
 
-See [CHANGELOG.md](CHANGELOG.md). **1.2.0** adds a Swedish/English localisation
-layer and language selector. 1.1.0 added guarded measurement rebuilds for
-field-type migration; 1.0.0 was the first stable release.
+See [CHANGELOG.md](CHANGELOG.md). **1.3.0** adds multi-field conversions in one
+rebuild job, a guarded delete-measurement action and the data-collection
+reminder. 1.2.0 added English localization; 1.1.0 added guarded measurement
+rebuilds for field-type migration; 1.0.0 was the first stable release.
 
 ## License
 

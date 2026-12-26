@@ -76,7 +76,7 @@ final class BackupService
             throw new InvalidArgumentException(t('Backupens innehåll har ett okänt format.'));
         }
         $backupSchema = (int)($payload['schema_version'] ?? 0);
-        if (!in_array($backupSchema, [1, Database::SCHEMA_VERSION], true)) {
+        if ($backupSchema < 1 || $backupSchema > Database::SCHEMA_VERSION) {
             throw new InvalidArgumentException(t('Backupen skapades av en annan schema-version och kan inte återställas av den här versionen.'));
         }
         $users = $payload['users'] ?? null;
