@@ -472,12 +472,12 @@ TestRunner::test('Timestamp move copies all fields then removes the original; co
     $v = find_row($p1['rows'], '2026-01-15T11:00:00.000000000Z', 'value', ['host' => 'a']);
     $h = find_row($h1['rows'], '2026-01-15T11:00:00.000000000Z', 'humidity', ['host' => 'a']);
     $preview = jassert($app->postJson('preview', ['connection_id' => $S->connId, 'bucket' => 'metrics', 'org' => 'test-org', 'kind' => 'timestamp', 'selection' => [row_sel($v), row_sel($h)], 'params' => ['mode' => 'add', 'delta_seconds' => '3600']]));
-    t_same(true, $preview['apply_allowed']);
+    t_same(true, $preview['apply_allowed'], 'timestamp preview not allowed: ' . json_encode($preview['errors'] ?? []));
     t_same(1, $preview['counts']['points']);
     t_same(2, $preview['counts']['fields']);
     t_same('2026-01-15T12:00:00.000000000Z', $preview['changes'][0]['new_time']);
     $a = jassert($app->postJson('preview.apply', ['id' => $preview['id']]));
-    t_same(true, $a['ok']);
+    t_same(true, $a['ok'], 'timestamp apply result: ' . json_encode($a));
     t_same(1, $a['points_deleted']);
     t_same(2, $a['fields_written']);
     $d = jassert($app->getJson('data', ['bucket' => 'metrics', 'measurement' => 'temperature', 'start' => T_START, 'stop' => T_STOP_LATE, 'org' => 'test-org', 'limit' => 500]));
@@ -496,12 +496,12 @@ TestRunner::test('Timestamp move copies all fields then removes the original; co
 
 TestRunner::test('Measurement move rewrites complete points and blocks collisions', function () use ($app, $S): void {
     $d = jassert($app->getJson('data', ['bucket' => 'metrics', 'measurement' => 'temperature', 'tags' => json_encode([['host', 'b']]), 'start' => T_START, 'stop' => T_STOP, 'org' => 'test-org', 'limit' => 500]));
-    t_same(2, $d['count']);
+    t_same(2, $d['count'], 'measurement source rows: ' . json_encode($d['rows']));
     $p = jassert($app->postJson('preview', ['connection_id' => $S->connId, 'bucket' => 'metrics', 'org' => 'test-org', 'kind' => 'measurement', 'selection' => array_map('row_sel', $d['rows']), 'params' => ['new_measurement' => 'temperature_archive']]));
-    t_same(true, $p['apply_allowed']);
-    t_same(2, $p['counts']['fields']);
+    t_same(true, $p['apply_allowed'], 'measurement preview not allowed: ' . json_encode($p['errors'] ?? []));
+    t_same(2, $p['counts']['fields'], 'measurement preview counts: ' . json_encode($p['counts']) . ' rows: ' . json_encode($d['rows']));
     $a = jassert($app->postJson('preview.apply', ['id' => $p['id']]));
-    t_same(true, $a['ok']);
+    t_same(true, $a['ok'], 'measurement apply result: ' . json_encode($a));
     $old = jassert($app->getJson('data', ['bucket' => 'metrics', 'measurement' => 'temperature', 'tags' => json_encode([['host', 'b']]), 'start' => T_START, 'stop' => T_STOP, 'org' => 'test-org', 'limit' => 500]));
     t_same(0, $old['count']);
     $new = jassert($app->getJson('data', ['bucket' => 'metrics', 'measurement' => 'temperature_archive', 'tags' => json_encode([['host', 'b']]), 'start' => T_START, 'stop' => T_STOP, 'org' => 'test-org', 'limit' => 500]));
