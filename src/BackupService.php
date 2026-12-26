@@ -110,7 +110,7 @@ final class BackupService
             $id = (int)($c['id'] ?? 0);
             $name = trim((string)($c['name'] ?? ''));
             $token = (string)($c['token'] ?? '');
-            if ($id <= 0 || $name === '' || $name === '' || $token === '' || isset($connectionIds[$id])) {
+            if ($id <= 0 || $name === '' || $token === '' || isset($connectionIds[$id])) {
                 throw new InvalidArgumentException(t('Backupen innehåller en ogiltig eller dubblerad anslutning.'));
             }
             try {
