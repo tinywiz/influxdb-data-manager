@@ -1,102 +1,1545 @@
-const $=id=>document.getElementById(id);
-let rows=[], currentEdit=null;
-const editModal=new bootstrap.Modal($('#editModal'));
-function alertMsg(msg,type='danger'){ $('#alertArea').innerHTML=`<div class="alert alert-${type} alert-dismissible">${esc(msg)}<button class="btn-close" data-bs-dismiss="alert"></button></div>`; }
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-async function api(action,params={},method='GET'){
- const url='api.php?action='+encodeURIComponent(action)+(method==='GET'?'&'+new URLSearchParams(params):'');
- const r=await fetch(url,{method,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(params)});
- const j=await r.json(); if(!r.ok||j.error)throw new Error(j.error||'API-fel'); return j;
-}
-function localIso(d){const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;}
-function toNs(v){
- const m=String(v).match(/^(.*?)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/);
- if(!m) return String(BigInt(new Date(v).getTime())*1000000n);
- const baseMs=Date.parse(m[1]+m[3]);
- const frac=BigInt(((m[2]||'')+'000000000').slice(0,9));
- return String(BigInt(baseMs)*1000000n+frac);
-}
-function guessType(v){
- if(v==='true'||v==='false')return 'bool';
- if(v!==''&&!isNaN(Number(v)))return Number.isInteger(Number(v))?'int':'float';
- return 'string';
-}
-async function init(){
- const now=new Date(), from=new Date(now.getTime()-24*3600*1000);
- $('start').value=localIso(from);$('stop').value=localIso(now);
- try{
-  const s=await api('settings');$('cfgUrl').value=s.url;$('connection').textContent=s.configured?'Konfigurerad':'Inställningar krävs';
-  $('connection').className='badge '+(s.configured?'text-bg-success':'text-bg-warning');
-  if(s.configured) await loadBuckets();
- }catch(e){alertMsg(e.message);}
-}
-async function loadBuckets(){
- const j=await api('buckets');$('bucket').innerHTML=(j.buckets||[]).map(b=>`<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('');
- if(j.buckets?.length) await loadMeasurements();
-}
-async function loadMeasurements(){
- const b=$('bucket').value;if(!b)return;
- const j=await api('measurements',{bucket:b});
- const names=[...new Set(j.items.map(x=>x._value).filter(Boolean))];
- $('measurement').innerHTML=names.map(n=>`<option>${esc(n)}</option>`).join('');
- if(names.length)await loadFields();
-}
-async function loadFields(){
- const b=$('bucket').value;if(!b)return;
- const j=await api('fields',{bucket:b});
- const names=[...new Set(j.items.map(x=>x._value).filter(Boolean))];
- $('field').innerHTML='<option value="">Alla fields</option>'+names.map(n=>`<option>${esc(n)}</option>`).join('');
-}
-async function loadData(){
- try{
- const j=await api('data',{bucket:$('bucket').value,measurement:$('measurement').value,field:$('field').value,
-  start:new Date($('start').value).toISOString(),stop:new Date($('stop').value).toISOString(),limit:$('limit').value});
- rows=j.rows||[];$('rowCount').textContent=`${rows.length} rader`;
- renderRows();
- }catch(e){alertMsg(e.message);}
-}
-function renderRows(){
- const body=$('dataRows');if(!rows.length){body.innerHTML='<tr><td colspan="6" class="p-4 text-secondary">Inga datapunkter hittades.</td></tr>';return;}
- body.innerHTML=rows.map((r,i)=>{
-  const tags=Object.keys(r).filter(k=>!k.startsWith('_')&&!['result','table'].includes(k)).map(k=>`${k}=${r[k]}`).join(', ');
-  const typ=guessType(r._value);
-  return `<tr><td>${esc(r._time)}</td><td>${esc(r._field)}</td><td class="value-cell">${esc(r._value)}</td><td><span class="badge text-bg-light">${typ}</span></td><td class="tag-cell">${esc(tags||'—')}</td><td><button class="btn btn-sm btn-outline-primary" onclick="editRow(${i})">Redigera</button><button class="btn btn-sm btn-outline-danger" onclick="deleteRow(${i})">Radera punkt</button></td></tr>`;
- }).join('');
-}
-window.editRow=i=>{
- currentEdit=rows[i];$('editMeta').textContent=`${currentEdit._measurement} · ${currentEdit._field} · ${currentEdit._time}`;
- $('editValue').value=currentEdit._value;$('editType').value=guessType(currentEdit._value);editModal.show();
-};
-function tagsOf(r){const tags={};for(const [k,v] of Object.entries(r))if(!k.startsWith('_')&&!['result','table'].includes(k))tags[k]=v;return tags;}
-$('saveEdit').onclick=async()=>{
- if(!currentEdit)return;
- try{
- await api('write',{bucket:$('bucket').value,measurement:currentEdit._measurement,tags:tagsOf(currentEdit),field:currentEdit._field,value:$('editValue').value,type:$('editType').value,time:toNs(currentEdit._time)},'POST');
- editModal.hide();alertMsg('Värdet har skrivits. Uppdatera tabellen för att läsa tillbaka.','success');await loadData();
- }catch(e){alertMsg(e.message);}
-};
-window.deleteRow=async i=>{
- const r=rows[i];if(!confirm(`Radera hela punkten?\n${r._measurement} · ${r._time}\nAlla fields på samma measurement/taggar/tid kan tas bort.`))return;
- try{await api('delete',{bucket:$('bucket').value,measurement:r._measurement,tags:tagsOf(r),time:toNs(r._time)},'POST');alertMsg('Delete-anrop skickat. Läs om data efteråt.','success');await loadData();}
- catch(e){alertMsg(e.message);}
-};
-$('createPoint').onclick=async()=>{
- try{
- const time=$('newTime').value||localIso(new Date());
- await api('write',{bucket:$('bucket').value,measurement:$('newMeasurement').value,tags:JSON.parse($('newTags').value||'{}'),
-  field:$('newField').value,value:$('newValue').value,type:$('newType').value,time:toNs(time)},'POST');
- bootstrap.Modal.getInstance($('newModal')).hide();alertMsg('Datapunkt skapad.','success');await loadData();
- }catch(e){alertMsg(e.message);}
-};
-$('saveSettings').onclick=async()=>{
- try{
- const j=await api('settings',{url:$('cfgUrl').value,org:$('cfgOrg').value,token:$('cfgToken').value},'POST');
- bootstrap.Modal.getInstance($('settingsModal')).hide();$('cfgToken').value='';alertMsg('Anslutning sparad och InfluxDB svarar.','success');await loadBuckets();
- }catch(e){alertMsg(e.message);}
-};
-$('bucket').onchange=loadMeasurements;$('measurement').onchange=()=>{};$('load').onclick=loadData;
-$('export').onclick=()=>{
- const blob=new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}),a=document.createElement('a');
- a.href=URL.createObjectURL(blob);a.download='influxdb-export.json';a.click();URL.revokeObjectURL(a.href);
-};
-init();
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const meta = (name) => {
+    const el = document.querySelector('meta[name="' + name + '"]');
+    return el ? el.content : '';
+  };
+  const body = document.body;
+  const canEdit = body.dataset.canEdit === '1';
+  const isAdmin = body.dataset.isAdmin === '1';
+  const currentUserId = Number(body.dataset.userId || 0);
+  let csrf = meta('csrf-token');
+
+  const state = {
+    connections: [],
+    activeConnectionId: null,
+    orgs: [],
+    org: null,
+    buckets: [],
+    bucket: null,
+    measurement: null,
+    fields: [],
+    tagKeys: [],
+    rows: [],
+    hasMore: false,
+    table: null,
+    chart: null,
+    previewChart: null,
+    selected: new Map(),
+    preview: null,
+    transformRows: [],
+    previewApplyKind: null,
+    tagRowSeq: 0,
+    lastDataRequest: 0,
+    initialLoadStarted: false,
+    users: [],
+    auditLoaded: false,
+  };
+
+  const COLORS = ['#0d6efd', '#20c997', '#fd7e14', '#6f42c1', '#d63384', '#0dcaf0', '#ffc107', '#198754', '#dc3545', '#6c757d', '#3d8bfd', '#75b798', '#f59f00', '#a370f7', '#e685b5', '#3dd5f3'];
+
+  // ---------------------------------------------------------------------
+  // Generic helpers
+  // ---------------------------------------------------------------------
+
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function toLocalInput(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+
+  function setDefaultTimes() {
+    const now = new Date();
+    const from = new Date(now.getTime() - 24 * 3600 * 1000);
+    $('startTime').value = toLocalInput(from);
+    $('stopTime').value = toLocalInput(now);
+  }
+
+  const timeFormatter = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  function fmtTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso || '');
+    return timeFormatter.format(d);
+  }
+
+  function fmtValue(value, type) {
+    if (value === null || value === undefined) return '–';
+    if (type === 'bool') return value === true || value === 'true' || value === 1 || value === '1' ? 'true' : 'false';
+    if (typeof value === 'object') return JSON.stringify(value);
+    return String(value);
+  }
+
+  function sortedTagEntries(tags) {
+    return Object.keys(tags || {}).sort().map(function (k) { return [k, String(tags[k])]; });
+  }
+
+  function tagsText(tags) {
+    const entries = sortedTagEntries(tags);
+    if (!entries.length) return '—';
+    return entries.map(function (e) { return e[0] + '=' + e[1]; }).join(' · ');
+  }
+
+  function tagsHtml(tags) {
+    const entries = sortedTagEntries(tags);
+    if (!entries.length) return '<span class="text-body-secondary">—</span>';
+    return entries.map(function (e) { return '<span class="tag-chip">' + esc(e[0] + '=' + e[1]) + '</span>'; }).join('');
+  }
+
+  function rowKey(row) {
+    return JSON.stringify([row.time, row.measurement, row.field, sortedTagEntries(row.tags)]);
+  }
+
+  function selectionFromRows(rows) {
+    return rows.map(function (r) {
+      return { time: r.time, measurement: r.measurement, tags: r.tags || {}, field: r.field };
+    });
+  }
+
+  function uniquePointCount(rows) {
+    const set = new Set();
+    rows.forEach(function (r) { set.add(JSON.stringify([r.time, r.measurement, sortedTagEntries(r.tags)])); });
+    return set.size;
+  }
+
+  function notify(message, type, delay) {
+    type = type || 'info';
+    const el = document.createElement('div');
+    el.className = 'toast align-items-center text-bg-' + type + ' border-0';
+    el.setAttribute('role', 'alert');
+    el.innerHTML = '<div class="d-flex"><div class="toast-body">' + esc(message) + '</div>' +
+      '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Stäng"></button></div>';
+    $('toastArea').appendChild(el);
+    const toast = new bootstrap.Toast(el, { delay: delay || (type === 'danger' ? 12000 : 6000) });
+    el.addEventListener('hidden.bs.toast', function () { el.remove(); });
+    toast.show();
+  }
+
+  function showError(e) {
+    notify(e && e.message ? e.message : String(e), 'danger');
+  }
+
+  let busyDepth = 0;
+  function busy(on, text) {
+    if (on) {
+      busyDepth++;
+      $('busyText').textContent = text || 'Arbetar…';
+      $('busyOverlay').classList.remove('d-none');
+    } else {
+      busyDepth = Math.max(0, busyDepth - 1);
+      if (busyDepth === 0) $('busyOverlay').classList.add('d-none');
+    }
+  }
+
+  async function withBusy(fn, text) {
+    busy(true, text);
+    try { return await fn(); } finally { busy(false); }
+  }
+
+  // ---------------------------------------------------------------------
+  // API
+  // ---------------------------------------------------------------------
+
+  async function api(action, params, method) {
+    params = params || {};
+    method = method || 'GET';
+    let url = 'api.php?action=' + encodeURIComponent(action);
+    const opts = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
+    if (method === 'GET') {
+      const q = new URLSearchParams();
+      Object.entries(params).forEach(function (entry) {
+        const v = entry[1];
+        if (v !== undefined && v !== null && v !== '') q.append(entry[0], String(v));
+      });
+      const s = q.toString();
+      if (s) url += '&' + s;
+    } else {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.headers['X-CSRF-Token'] = csrf;
+      opts.body = JSON.stringify(params);
+    }
+    const res = await fetch(url, opts);
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* handled below */ }
+    if (res.status === 401) {
+      window.location.reload();
+      throw new Error('Din inloggning har gått ut.');
+    }
+    if (!data) throw new Error('Ogiltigt svar från servern (HTTP ' + res.status + ').');
+    if (!res.ok || data.error) throw new Error(data.error || ('Något gick fel (HTTP ' + res.status + ').'));
+    return data;
+  }
+
+  function filenameFromDisposition(header, fallback) {
+    if (!header) return fallback;
+    const m = /filename="?([^";]+)"?/i.exec(header);
+    return m ? m[1] : fallback;
+  }
+
+  async function postForBlob(action, params) {
+    const res = await fetch('api.php?action=' + encodeURIComponent(action), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'Accept': 'application/json, application/octet-stream' },
+      body: JSON.stringify(params || {})
+    });
+    if (res.status === 401) { window.location.reload(); throw new Error('Inloggningen har gått ut.'); }
+    const ct = (res.headers.get('Content-Type') || '').toLowerCase();
+    const isDownload = (res.headers.get('Content-Disposition') || '').toLowerCase().indexOf('attachment') === 0;
+    if (!res.ok || (ct.indexOf('application/json') === 0 && !isDownload)) {
+      let message = 'Nedladdningen misslyckades (HTTP ' + res.status + ').';
+      try { const j = await res.json(); if (j && j.error) message = j.error; } catch (e) { /* ignore */ }
+      throw new Error(message);
+    }
+    return { blob: await res.blob(), filename: filenameFromDisposition(res.headers.get('Content-Disposition'), 'download') };
+  }
+
+  function saveBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+
+  // ---------------------------------------------------------------------
+  // Navigation, tabs, theme, session
+  // ---------------------------------------------------------------------
+
+  function showSection(name) {
+    const target = $('section-' + name);
+    if (!target) name = 'explore';
+    document.querySelectorAll('.app-section').forEach(function (s) { s.classList.add('d-none'); });
+    ( $('section-' + name) || $('section-explore') ).classList.remove('d-none');
+    document.querySelectorAll('#mainTabs [data-section]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.section === name);
+    });
+    try { history.replaceState(null, '', '#' + name); } catch (e) { /* ignore */ }
+    if (name === 'users' && isAdmin) loadUsers().catch(showError);
+    if (name === 'connections' && isAdmin) renderConnectionsTable();
+    if (name === 'audit' && isAdmin) loadAudit().catch(showError);
+    if (name === 'account') updateAccountInfo();
+  }
+
+  function updateAccountInfo() {
+    if ($('accountName')) $('accountName').textContent = body.dataset.username || '';
+    if ($('accountRole')) $('accountRole').textContent = body.dataset.role || '';
+  }
+
+  function bindTheme() {
+    $('themeToggle').addEventListener('click', function () {
+      const root = document.documentElement;
+      const next = root.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-bs-theme', next);
+      try { localStorage.setItem('idm-theme', next); } catch (e) { /* ignore */ }
+      if (state.rows.length) buildChart();
+      if (state.preview) buildPreviewChart(state.preview);
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Connections, organizations, buckets and metadata
+  // ---------------------------------------------------------------------
+
+  function renderConnectionSelect() {
+    const sel = $('connectionSelect');
+    if (!state.connections.length) {
+      sel.innerHTML = '<option value="">Ingen anslutning</option>';
+      sel.disabled = true;
+      return;
+    }
+    sel.disabled = false;
+    sel.innerHTML = state.connections.map(function (c) {
+      return '<option value="' + c.id + '">' + esc(c.name) + '</option>';
+    }).join('');
+    sel.value = state.activeConnectionId ? String(state.activeConnectionId) : String(state.connections[0].id);
+  }
+
+  function showNoConnection() {
+    $('noConnection').classList.remove('d-none');
+    $('noConnectionText').textContent = isAdmin
+      ? ' Gå till fliken Anslutningar och lägg till URL, organisation och API-token.'
+      : ' Be en administratör att lägga till en InfluxDB-anslutning.';
+    $('exploreBody').classList.add('d-none');
+    $('orgSelect').innerHTML = '';
+    $('orgSelect').disabled = true;
+    $('importBucketLabel').textContent = '–';
+    state.rows = [];
+    state.buckets = [];
+    state.measurements = [];
+    state.bucket = null;
+    state.measurement = null;
+    destroyChart();
+    if (state.table) state.table.clear().draw();
+    $('resultSummary').textContent = '';
+    $('chartWrap').classList.add('d-none');
+    $('chartEmpty').classList.remove('d-none');
+  }
+
+  function showExplore() {
+    $('noConnection').classList.add('d-none');
+    $('exploreBody').classList.remove('d-none');
+  }
+
+  async function refreshConnections() {
+    const j = await api('connections');
+    state.connections = j.connections || [];
+    state.activeConnectionId = j.active_id || null;
+    renderConnectionSelect();
+    renderConnectionsTable();
+    if (!state.connections.length) {
+      showNoConnection();
+      if (isAdmin) showSection('connections');
+      return false;
+    }
+    showExplore();
+    return true;
+  }
+
+  async function loadOrganizations() {
+    const j = await api('organizations');
+    state.orgs = j.orgs || [];
+    if (!state.orgs.length) state.orgs = [{ id: '', name: j.default || '', description: '' }];
+    let saved = null;
+    try { saved = localStorage.getItem('idm-org-' + state.activeConnectionId); } catch (e) { /* ignore */ }
+    const names = state.orgs.map(function (o) { return o.name; });
+    state.org = (saved && names.indexOf(saved) >= 0) ? saved : (j.default || names[0] || null);
+    renderOrgSelect();
+  }
+
+  function renderOrgSelect() {
+    const sel = $('orgSelect');
+    sel.disabled = !state.orgs.length;
+    sel.innerHTML = state.orgs.map(function (o) {
+      return '<option value="' + esc(o.name) + '">' + esc(o.name) + '</option>';
+    }).join('');
+    if (state.org !== null) sel.value = state.org;
+  }
+
+  async function loadBuckets() {
+    if (!state.org) return;
+    const j = await api('buckets', { org: state.org });
+    state.buckets = j.buckets || [];
+    const sel = $('bucketSelect');
+    const previous = state.bucket;
+    sel.innerHTML = state.buckets.length
+      ? state.buckets.map(function (b) {
+        const label = b.name + (b.type === 'system' ? ' (system)' : '');
+        return '<option value="' + esc(b.name) + '">' + esc(label) + '</option>';
+      }).join('')
+      : '<option value="">Inga buckets</option>';
+    if (state.buckets.length) {
+      const names = state.buckets.map(function (b) { return b.name; });
+      state.bucket = (previous && names.indexOf(previous) >= 0) ? previous : names[0];
+      sel.value = state.bucket;
+    } else {
+      state.bucket = null;
+    }
+    $('importBucketLabel').textContent = state.bucket || '–';
+    await loadMeasurements();
+  }
+
+  async function loadMeasurements() {
+    const sel = $('measurementSelect');
+    sel.innerHTML = '';
+    $('fieldSelect').innerHTML = '<option value="">Alla fields</option>';
+    $('tagKeyList').innerHTML = '';
+    clearTagFilters();
+    if (!state.bucket) {
+      state.measurement = null;
+      state.rows = [];
+      if (state.table) state.table.clear().draw();
+      $('resultSummary').textContent = 'Ingen bucket vald.';
+      destroyChart();
+      return;
+    }
+    const lookback = $('lookbackSelect').value || '-30d';
+    const j = await api('measurements', { bucket: state.bucket, lookback: lookback, org: state.org });
+    const names = Array.from(new Set(j.items || []));
+    sel.innerHTML = names.length
+      ? names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('')
+      : '<option value="">Inga measurements</option>';
+    if (!names.length) {
+      state.measurement = null;
+      state.rows = [];
+      if (state.table) state.table.clear().draw();
+      $('resultSummary').textContent = 'Inga measurements hittades i sökfönstret.';
+      destroyChart();
+      return;
+    }
+    state.measurement = names[0];
+    sel.value = state.measurement;
+    await loadFieldsAndTags();
+    await loadData();
+  }
+
+  async function loadFieldsAndTags() {
+    if (!state.bucket || !state.measurement) return;
+    const lookback = $('lookbackSelect').value || '-30d';
+    const [fields, tagKeys] = await Promise.all([
+      api('fields', { bucket: state.bucket, measurement: state.measurement, lookback: lookback, org: state.org }),
+      api('tag_keys', { bucket: state.bucket, measurement: state.measurement, lookback: lookback, org: state.org })
+    ]);
+    state.fields = fields.items || [];
+    state.tagKeys = tagKeys.items || [];
+    const currentField = $('fieldSelect').value;
+    $('fieldSelect').innerHTML = '<option value="">Alla fields</option>' + state.fields.map(function (f) {
+      return '<option value="' + esc(f) + '">' + esc(f) + '</option>';
+    }).join('');
+    if (currentField && state.fields.indexOf(currentField) >= 0) $('fieldSelect').value = currentField;
+    $('tagKeyList').innerHTML = state.tagKeys.map(function (k) {
+      return '<option value="' + esc(k) + '"></option>';
+    }).join('');
+  }
+
+  async function activateConnection(id) {
+    await api('connections.activate', { id: id }, 'POST');
+    state.activeConnectionId = id;
+    // Clear context tied to the previous server.
+    state.bucket = null;
+    state.measurement = null;
+    state.bucket = null;
+    state.rows = [];
+    state.selected.clear();
+    clearTagFilters();
+    if (state.table) state.table.clear().draw();
+    destroyChart();
+    renderConnectionsTable();
+    await loadOrganizations();
+    await loadBuckets();
+  }
+
+  async function onConnectionSelectChanged() {
+    const id = Number($('connectionSelect').value);
+    if (!id || id === state.activeConnectionId) return;
+    await withBusy(function () { return activateConnection(id); }, 'Byter anslutning…');
+  }
+
+  async function onOrganizationChanged() {
+    state.org = $('orgSelect').value || null;
+    if (!state.org) return;
+    try { localStorage.setItem('idm-org-' + state.activeConnectionId, state.org); } catch (e) { /* ignore */ }
+    state.bucket = null;
+    state.measurement = null;
+    state.rows = [];
+    state.selected.clear();
+    clearTagFilters();
+    destroyChart();
+    await withBusy(function () { return loadBuckets(); }, 'Hämtar buckets…');
+  }
+
+  // ---------------------------------------------------------------------
+  // Tag filter rows
+  // ---------------------------------------------------------------------
+
+  function clearTagFilters() {
+    if ($('tagFilters')) $('tagFilters').innerHTML = '';
+  }
+
+  function addTagFilterRow() {
+    const wrap = $('tagFilters');
+    if (!wrap) return;
+    state.tagRowSeq++;
+    const id = 'tagdl-' + state.tagRowSeq;
+    const row = document.createElement('div');
+    row.className = 'tag-filter-row d-flex flex-wrap gap-2 align-items-center';
+    row.innerHTML = '<input class="form-control form-control-sm tag-key flex-grow-1" list="tagKeyList" placeholder="Taggnyckel" aria-label="Taggnyckel" style="min-width:130px;max-width:260px">' +
+      '<input class="form-control form-control-sm tag-value flex-grow-1" list="' + id + '" placeholder="Taggvärde" aria-label="Taggvärde" style="min-width:130px;max-width:260px">' +
+      '<button class="btn btn-sm btn-outline-danger remove-tag" type="button" aria-label="Ta bort tag-filter">Ta bort</button>' +
+      '<datalist id="' + id + '"></datalist>';
+    wrap.appendChild(row);
+    const keyInput = row.querySelector('.tag-key');
+    const valueInput = row.querySelector('.tag-value');
+    row.querySelector('.remove-tag').addEventListener('click', function () { row.remove(); });
+    keyInput.addEventListener('change', async function () {
+      const key = keyInput.value.trim();
+      if (!key || !state.measurement) return;
+      try {
+        const j = await api('tag_values', {
+          bucket: state.bucket, measurement: state.measurement, tag: key,
+          lookback: $('lookbackSelect').value || '-30d', org: state.org
+        });
+        const dl = $(id);
+        dl.innerHTML = (j.items || []).map(function (v) { return '<option value="' + esc(v) + '"></option>'; }).join('');
+      } catch (e) {
+        /* unknown tag is reported when querying */
+      }
+    });
+    keyInput.focus();
+  }
+
+  function collectTagFilters() {
+    const out = [];
+    const seen = new Set();
+    document.querySelectorAll('#tagFilters .tag-filter-row').forEach(function (row) {
+      const k = row.querySelector('.tag-key').value.trim();
+      const v = row.querySelector('.tag-value').value;
+      if (!k && !v) return;
+      if (!k || !v) throw new Error('Fyll i både taggnyckel och taggvärde för varje tag-filter.');
+      if (seen.has(k)) throw new Error('Taggnyckeln "' + k + '" finns flera gånger i filtret.');
+      seen.add(k);
+      out.push([k, v]);
+    });
+    return out;
+  }
+
+  // ---------------------------------------------------------------------
+  // Data query, table and chart
+  // ---------------------------------------------------------------------
+
+  function currentFilters(includeLimit) {
+    if (!state.bucket) throw new Error('Välj en bucket först.');
+    if (!state.measurement) throw new Error('Välj en measurement först.');
+    const start = $('startTime').value;
+    const stop = $('stopTime').value;
+    if (!start || !stop) throw new Error('Ange både starttid och sluttid.');
+    const startDate = new Date(start);
+    const stopDate = new Date(stop);
+    if (isNaN(startDate.getTime()) || isNaN(stopDate.getTime())) throw new Error('Ange giltiga tider.');
+    const params = {
+      bucket: state.bucket,
+      measurement: state.measurement,
+      field: $('fieldSelect').value,
+      value: $('valueFilter').value,
+      start: startDate.toISOString(),
+      stop: stopDate.toISOString(),
+      tags: JSON.stringify(collectTagFilters()),
+      org: state.org
+    };
+    if (includeLimit !== false) params.limit = $('limitSelect').value;
+    return params;
+  }
+
+  async function loadData() {
+    if (!state.bucket || !state.measurement) return;
+    let params;
+    try { params = currentFilters(true); } catch (e) { showError(e); return; }
+    const requestId = ++state.lastDataRequest;
+    try {
+      const res = await withBusy(function () { return api('data', params); }, 'Hämtar data…');
+      if (requestId !== state.lastDataRequest) return;
+      state.rows = res.rows || [];
+      state.hasMore = !!res.has_more;
+      state.selected.clear();
+      $('resultSummary').textContent = state.rows.length + ' rader' +
+        (state.hasMore ? ' · fler rader finns – öka max eller begränsa tidsintervallet' : '') +
+        ' · ' + fmtTime(res.range.start).slice(0, 16) + ' – ' + fmtTime(res.range.stop).slice(0, 16);
+      if (state.table) {
+        state.table.clear();
+        state.table.rows.add(state.rows);
+        state.table.draw(false);
+      }
+      updateSelectionUi();
+      buildChart();
+      if (state.hasMore) notify('Frågan returnerade fler rader än gränsen. Öka max rader eller begränsa tidsintervallet för att se mer.', 'warning');
+    } catch (e) {
+      if (requestId === state.lastDataRequest) showError(e);
+    }
+  }
+
+  function tableColumns() {
+    const cols = [];
+    if (canEdit) {
+      cols.push({
+        data: null, orderable: false, searchable: false, className: 'select-col',
+        render: function (data, type, row, meta) {
+          return '<input class="form-check-input row-select" type="checkbox" data-index="' + meta.row + '" aria-label="Välj rad" ' +
+            (state.selected.has(rowKey(row)) ? 'checked ' : '') + '>';
+        }
+      });
+    }
+    cols.push({
+      data: 'time',
+      render: function (d, type) {
+        if (type !== 'display') return d;
+        return '<span title="' + esc(d) + '">' + esc(fmtTime(d)) + '</span>';
+      }
+    });
+    cols.push({
+      data: 'field',
+      render: function (d, type) {
+        if (type !== 'display') return d;
+        return '<span class="field-cell">' + esc(d) + '</span>';
+      }
+    });
+    cols.push({
+      data: 'value',
+      render: function (d, type, row) {
+        if (type !== 'display') {
+          if ((row.type === 'float' || row.type === 'int' || row.type === 'uint') && d !== null && d !== '' && isFinite(Number(d))) return Number(d);
+          return fmtValue(d, row.type);
+        }
+        return '<span class="value-cell" title="' + esc(fmtValue(d, row.type)) + '">' + esc(fmtValue(d, row.type)) + '</span>';
+      }
+    });
+    cols.push({
+      data: 'type',
+      render: function (d, type) {
+        if (type !== 'display') return d;
+        return '<span class="badge text-bg-secondary type-badge">' + esc(d) + '</span>';
+      }
+    });
+    cols.push({
+      data: 'tags',
+      render: function (d, type) {
+        if (type !== 'display') return tagsText(d);
+        return '<span class="tag-cell">' + tagsHtml(d) + '</span>';
+      }
+    });
+    if (canEdit) {
+      cols.push({
+        data: null, orderable: false, searchable: false,
+        render: function (data, type, row, meta) {
+          return '<div class="d-flex gap-1">' +
+            '<button type="button" class="btn btn-sm btn-outline-primary" data-row-action="edit" data-index="' + meta.row + '">Redigera</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-danger" data-row-action="delete" data-index="' + meta.row + '">Radera</button></div>';
+        }
+      });
+    }
+    return cols;
+  }
+
+  function initTable() {
+    if (state.table) { state.table.destroy(); state.table = null; }
+    state.table = new DataTable('#dataTable', {
+      data: [],
+      columns: tableColumns(),
+      pageLength: 25,
+      lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
+      order: [[canEdit ? 1 : 0, 'desc']],
+      layout: { topStart: 'pageLength', topEnd: 'search', bottomStart: 'info', bottomEnd: 'paging' },
+      language: {
+        search: 'Sök:', searchPlaceholder: 'Sök i resultatet…',
+        lengthMenu: 'Visa _MENU_ rader',
+        info: 'Visar _START_–_END_ av _TOTAL_ rader',
+        infoEmpty: 'Inga rader', infoFiltered: '(filtrerat från _MAX_ totalt)',
+        zeroRecords: 'Inga matchande rader', emptyTable: 'Inga datapunkter',
+        loadingRecords: 'Laddar…',
+        paginate: { first: 'Första', previous: 'Föregående', next: 'Nästa', last: 'Sista' }
+      },
+      deferRender: true,
+      autoWidth: false,
+      drawCallback: function () { syncSelectAll(); }
+    });
+  }
+
+  function updateSelectionUi() {
+    const count = state.selected.size;
+    if ($('selectedCount')) $('selectedCount').textContent = count + ' valda';
+    const buttons = ['bulkEditBtn', 'bulkTimeBtn', 'bulkMeasurementBtn', 'bulkCopyBtn', 'bulkDeleteBtn'];
+    buttons.forEach(function (id) { if ($(id)) $(id).disabled = count === 0; });
+    syncSelectAll();
+  }
+
+  function syncSelectAll() {
+    const el = $('selectAllRows');
+    if (!el) return;
+    el.checked = state.rows.length > 0 && state.selected.size === state.rows.length;
+    el.indeterminate = state.selected.size > 0 && state.selected.size < state.rows.length;
+  }
+
+  function selectedRows() {
+    return Array.from(state.selected.values());
+  }
+
+  function chartColors() {
+    const cs = getComputedStyle(document.documentElement);
+    return {
+      text: cs.getPropertyValue('--bs-body-color').trim() || '#212529',
+      grid: cs.getPropertyValue('--bs-border-color').trim() || 'rgba(0,0,0,0.1)'
+    };
+  }
+
+  function destroyChart() {
+    if (state.chart) { state.chart.destroy(); state.chart = null; }
+  }
+
+  function numericRows(rows) {
+    return rows.filter(function (r) {
+      return (r.type === 'float' || r.type === 'int' || r.type === 'uint') && r.value !== null && r.value !== '' && isFinite(Number(r.value));
+    });
+  }
+
+  function buildChart() {
+    destroyChart();
+    const rows = numericRows(state.rows);
+    if (!rows.length) {
+      $('chartWrap').classList.add('d-none');
+      $('chartEmpty').classList.remove('d-none');
+      $('chartEmpty').textContent = 'Hämta numeriska data för att se tidsserier. Flera fields och taggkombinationer ritas som separata serier.';
+      $('chartNote').textContent = '';
+      return;
+    }
+    const resolution = Number($('chartResolution').value || 0);
+    const normalize = $('chartNormalize').checked;
+    const series = new Map();
+    rows.forEach(function (r) {
+      const tagSig = JSON.stringify(sortedTagEntries(r.tags));
+      const key = r.field + '\x1f' + tagSig;
+      if (!series.has(key)) {
+        const tags = sortedTagEntries(r.tags).map(function (t) { return t[0] + '=' + t[1]; }).join(', ');
+        series.set(key, { label: r.field + (tags ? ' · ' + tags : ''), points: [] });
+      }
+      series.get(key).points.push({ t: Date.parse(r.time), y: Number(r.value) });
+    });
+    let allSeries = Array.from(series.values());
+    if (resolution > 0) {
+      allSeries.forEach(function (s) {
+        const buckets = new Map();
+        s.points.forEach(function (p) {
+          const b = Math.floor(p.t / 1000 / resolution) * resolution;
+          if (!buckets.has(b)) buckets.set(b, { sum: 0, n: 0 });
+          buckets.get(b).sum += p.y;
+          buckets.get(b).n++;
+        });
+        s.points = Array.from(buckets.entries()).map(function (e) { return { t: e[0] * 1000, y: e[1].sum / e[1].n }; });
+      });
+    }
+    allSeries.forEach(function (s) { s.points.sort(function (a, b) { return a.t - b.t; }); });
+    const totalSeries = allSeries.length;
+    if (allSeries.length > 16) allSeries = allSeries.slice(0, 16);
+    const timeSet = new Set();
+    allSeries.forEach(function (s) { s.points.forEach(function (p) { timeSet.add(p.t); }); });
+    const times = Array.from(timeSet).sort(function (a, b) { return a - b; });
+    const indexByTime = new Map();
+    times.forEach(function (t, i) { indexByTime.set(t, i); });
+    const labels = times.map(function (t) { return fmtTime(new Date(t).toISOString()); });
+    const colors = chartColors();
+    const datasets = allSeries.map(function (s, idx) {
+      let values = s.points.map(function (p) { return p.y; });
+      if (normalize) {
+        const min = Math.min.apply(null, values);
+        const max = Math.max.apply(null, values);
+        values = values.map(function (v) { return max === min ? 50 : ((v - min) / (max - min)) * 100; });
+      }
+      const data = new Array(times.length).fill(null);
+      s.points.forEach(function (p, j) { data[indexByTime.get(p.t)] = values[j]; });
+      return {
+        label: s.label, data: data, borderColor: COLORS[idx % COLORS.length],
+        backgroundColor: COLORS[idx % COLORS.length] + '22', borderWidth: 1.6,
+        pointRadius: s.points.length <= 60 ? 2.2 : 0, pointHoverRadius: 3, tension: 0.15, spanGaps: false, fill: false
+      };
+    });
+    $('chartEmpty').classList.add('d-none');
+    $('chartWrap').classList.remove('d-none');
+    state.chart = new Chart($('chartCanvas'), {
+      type: 'line',
+      data: { labels: labels, datasets: datasets },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { position: 'bottom', labels: { color: colors.text, boxWidth: 12, usePointStyle: true, font: { size: 11 } } },
+          tooltip: { enabled: true }
+        },
+        scales: {
+          x: { ticks: { color: colors.text, maxRotation: 0, autoSkip: true, maxTicksLimit: 10, font: { size: 10 } }, grid: { color: colors.grid } },
+          y: { ticks: { color: colors.text, font: { size: 10 } }, grid: { color: colors.grid }, title: { display: normalize, text: 'Normaliserat (%)', color: colors.text } }
+        }
+      }
+    });
+    let note = allSeries.length + ' serie' + (allSeries.length === 1 ? '' : 'r') + ' · ' + rows.length + ' numeriska rader';
+    if (normalize) note += ' · normaliserat 0–100 per serie';
+    if (resolution > 0) note += ' · medelvärde per ' + resolution + ' s';
+    if (totalSeries > 16) note += ' · visar första 16 av ' + totalSeries + ' serier';
+    $('chartNote').textContent = note;
+  }
+
+  // ---------------------------------------------------------------------
+  // Preview modal
+  // ---------------------------------------------------------------------
+
+  function actionLabel(a) {
+    return { update: 'Uppdatera', delete: 'Radera', move: 'Flytta', copy: 'Kopiera', import: 'Importera' }[a] || a;
+  }
+
+  function previewSummary(p) {
+    if (p.kind === 'delete') return 'Följande datapunkter och samtliga deras field-värden tas bort.';
+    if (p.kind === 'timestamp' || p.kind === 'measurement') return 'Datapunkterna flyttas genom att nya punkter skrivs och originalen raderas.';
+    if (p.kind === 'copy') return 'Kopior skrivs till målet. Originalen lämnas orörda.';
+    if (p.kind === 'import') return 'Importerade field-värden skrivs till bucketen.';
+    return 'Field-värden uppdateras på samma InfluxDB-punkt. Övriga fields påverkas inte.';
+  }
+
+  function showPreview(p) {
+    state.preview = p;
+    state.previewApplyKind = p.kind;
+    $('previewTitle').textContent = p.title || 'Förhandsgranskning';
+    $('previewSummary').textContent = previewSummary(p);
+    const counts = p.counts || {};
+    const pointLabel = Number(counts.points || 0) === 1 ? 'datapunkt' : 'datapunkter';
+    const fieldLabel = Number(counts.fields || 0) === 1 ? 'field-värde' : 'field-värden';
+    $('previewCounts').innerHTML =
+      '<span class="badge text-bg-primary">' + esc(counts.points || 0) + ' ' + pointLabel + '</span>' +
+      '<span class="badge text-bg-primary">' + esc(counts.fields || 0) + ' ' + fieldLabel + '</span>' +
+      '<span class="badge text-bg-secondary">' + esc(p.bucket || '') + (p.target_bucket ? ' → ' + esc(p.target_bucket) : '') + '</span>';
+    $('previewWarnings').innerHTML = (p.warnings || []).map(function (w) {
+      return '<div class="alert alert-warning py-2 px-3 small mb-2">' + esc(w) + '</div>';
+    }).join('');
+    let errHtml = '';
+    if ((p.error_count || 0) > 0) {
+      errHtml += '<div class="alert alert-danger small mb-2"><strong>' + esc(p.error_count) + ' fel gör att åtgärden inte kan tillämpas.</strong><ul class="mb-0 mt-1">' +
+        (p.errors || []).map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul></div>';
+    }
+    $('previewErrors').innerHTML = errHtml;
+    const changes = p.changes || [];
+    $('previewChangesBody').innerHTML = changes.map(function (c) {
+      let target = fmtValue(c.after, c.after_type);
+      if (c.action === 'delete') target = '— raderas —';
+      let targetSub = '';
+      if (c.new_time || c.new_measurement || c.new_bucket) {
+        targetSub = '<div class="small text-body-secondary">→ ' + esc(c.new_measurement || c.measurement) + ' @ ' + esc(fmtTime(c.new_time || c.time)) +
+          (c.new_bucket ? ' · ' + esc(c.new_bucket) : '') + '</div>';
+      } else if (c.after_type && c.after_type !== c.before_type) {
+        targetSub = '<div class="small text-body-secondary">' + esc(c.after_type) + '</div>';
+      }
+      return '<tr>' +
+        '<td>' + esc(actionLabel(c.action)) + '</td>' +
+        '<td>' + esc(fmtTime(c.time)) + '</td>' +
+        '<td>' + esc(c.measurement) + '<br><code>' + esc(c.field) + '</code></td>' +
+        '<td>' + tagsHtml(c.tags) + '</td>' +
+        '<td><code>' + esc(fmtValue(c.before, c.before_type)) + '</code><div class="small text-body-secondary">' + esc(c.before_type || '') + '</div></td>' +
+        '<td><code>' + esc(target) + '</code>' + targetSub + '</td></tr>';
+    }).join('');
+    $('previewChangeNote').textContent = (p.change_count || 0) > changes.length
+      ? 'Visar de första ' + changes.length + ' av ' + p.change_count + ' ändrade field-värden.'
+      : '';
+    const ack = $('previewAck');
+    ack.checked = false;
+    ack.disabled = !p.apply_allowed;
+    const ackText = {
+      delete: 'Jag förstår att hela punkten – alla fields med samma measurement, taggar och tid – raderas och att det inte kan ångras.',
+      timestamp: 'Jag förstår att originalen raderas efter att de nya punkterna skrivits och att en misslyckad radering kan lämna dubbletter.',
+      measurement: 'Jag förstår att originalen raderas efter att de nya punkterna skrivits och att en misslyckad radering kan lämna dubbletter.',
+      copy: 'Jag har granskat målet och vill skriva kopiorna.',
+      import: 'Jag har granskat importen och vill skriva värdena.',
+      transform: 'Jag har granskat ändringarna och vill skriva dem.'
+    };
+    $('previewAckLabel').textContent = ackText[p.kind] || 'Jag har granskat ändringarna och vill fortsätta.';
+    updatePreviewApplyState();
+    $('previewExpiry').textContent = 'Förhandsgranskningen är giltig till ' + fmtTime(p.expires_at) + ' och kan bara tillämpas en gång.';
+    buildPreviewChart(p);
+    bootstrap.Modal.getOrCreateInstance($('previewModal')).show();
+  }
+
+  function updatePreviewApplyState() {
+    const p = state.preview;
+    $('previewApplyBtn').disabled = !p || !p.apply_allowed || !$('previewAck').checked;
+  }
+
+  function buildPreviewChart(p) {
+    if (state.previewChart) { state.previewChart.destroy(); state.previewChart = null; }
+    const wrap = $('previewChartWrap');
+    if (!p || p.kind !== 'transform') { wrap.classList.add('d-none'); return; }
+    const numeric = (p.changes || []).filter(function (c) {
+      return ['float', 'int', 'uint'].indexOf(c.before_type) >= 0 && ['float', 'int', 'uint'].indexOf(c.after_type) >= 0 &&
+        c.before !== null && c.after !== null && isFinite(Number(c.before)) && isFinite(Number(c.after));
+    }).slice(0, 120);
+    const changed = numeric.filter(function (c) { return Number(c.before) !== Number(c.after); });
+    if (!changed.length) { wrap.classList.add('d-none'); return; }
+    wrap.classList.remove('d-none');
+    const labels = changed.map(function (c, i) { return c.field + ' @ ' + fmtTime(c.time).slice(0, 16) + (changed.length > 12 ? ' #' + (i + 1) : ''); });
+    const colors = chartColors();
+    state.previewChart = new Chart($('previewChart'), {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [
+          { label: 'Före', data: changed.map(function (c) { return Number(c.before); }), borderColor: '#dc3545', backgroundColor: '#dc354522', borderWidth: 1.5, pointRadius: 2, tension: 0.1 },
+          { label: 'Efter', data: changed.map(function (c) { return Number(c.after); }), borderColor: '#198754', backgroundColor: '#19875422', borderWidth: 1.5, pointRadius: 2, tension: 0.1 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: { legend: { labels: { color: colors.text, boxWidth: 12 } } },
+        scales: {
+          x: { ticks: { color: colors.text, maxRotation: 0, autoSkip: true, maxTicksLimit: 8, font: { size: 9 } }, grid: { color: colors.grid } },
+          y: { ticks: { color: colors.text, font: { size: 10 } }, grid: { color: colors.grid } }
+        }
+      }
+    });
+  }
+
+  async function applyPreview() {
+    if (!state.preview || !state.preview.apply_allowed) return;
+    if (!$('previewAck').checked) return;
+    const id = state.preview.id;
+    const kind = state.preview.kind;
+    $('previewApplyBtn').disabled = true;
+    busy(true, 'Tillämpar ändringarna…');
+    try {
+      const res = await api('preview.apply', { id: id }, 'POST');
+      bootstrap.Modal.getOrCreateInstance($('previewModal')).hide();
+      notify(res.message, res.ok ? 'success' : 'danger', res.ok ? 7000 : 15000);
+      if (res.errors && res.errors.length) {
+        notify(res.errors.join(' | '), 'danger', 18000);
+      }
+      state.preview = null;
+      if (kind === 'import') {
+        await loadMeasurements();
+      } else {
+        await loadData();
+      }
+    } catch (e) {
+      $('previewApplyBtn').disabled = false;
+      showError(e);
+    } finally {
+      busy(false);
+    }
+  }
+
+  function requestPreview(payload, busyText) {
+    return withBusy(function () { return api('preview', payload, 'POST'); }, busyText || 'Skapar förhandsgranskning…')
+      .then(function (p) { showPreview(p); })
+      .catch(showError);
+  }
+
+  function bindPreviewModal() {
+    $('previewAck').addEventListener('change', updatePreviewApplyState);
+    $('previewApplyBtn').addEventListener('click', function () { applyPreview(); });
+    $('previewModal').addEventListener('hidden.bs.modal', function () {
+      if (state.previewChart) { state.previewChart.destroy(); state.previewChart = null; }
+      state.preview = null;
+      $('previewAck').checked = false;
+      $('previewApplyBtn').disabled = true;
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Data modification dialogs (all end in a server-side preview)
+  // ---------------------------------------------------------------------
+
+  function typeOptions(includeKeep, selected) {
+    const opts = [];
+    if (includeKeep) opts.push({ value: '', label: 'Behåll nuvarande datatyp' });
+    [['float', 'Float'], ['int', 'Integer'], ['uint', 'Unsigned integer'], ['bool', 'Boolean'], ['string', 'String']].forEach(function (t) {
+      opts.push({ value: t[0], label: t[1] });
+    });
+    return opts.map(function (o) {
+      return '<option value="' + o.value + '"' + (o.value === (selected || '') ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+    }).join('');
+  }
+
+  function updateTransformUi(keepType) {
+    const op = $('transformOperation').value;
+    const labels = { set: 'Nytt värde', multiply: 'Faktor', divide: 'Divisor', add: 'Värde att addera', subtract: 'Värde att subtrahera' };
+    $('transformOperandWrap').classList.toggle('d-none', op === 'convert');
+    $('transformOperandLabel').textContent = labels[op] || 'Värde';
+    const arithmetic = op !== 'set' && op !== 'convert';
+    if (keepType !== false) {
+      const current = $('transformType').value;
+      $('transformType').innerHTML = typeOptions(arithmetic, current);
+      if (!arithmetic && (current === '' || !$('transformType').value)) $('transformType').value = 'float';
+      if (arithmetic) $('transformType').value = current || '';
+    }
+    $('transformNote').textContent = op === 'convert'
+      ? 'Konverterar värdet till vald typ. InfluxDB kan neka skrivningen om fieldet redan har en annan typ i sharden.'
+      : (op === 'set'
+        ? 'Värdet tolkas enligt vald typ. Att sätta samma typ och värde ändrar inget.'
+        : 'Numerisk operation. Integer och unsigned integer kräver att resultatet är ett heltal – välj Float för decimaler. Resultatet avrundas inte.');
+  }
+
+  function openTransform(rows, single) {
+    if (!rows.length) return;
+    state.transformRows = rows;
+    const points = uniquePointCount(rows);
+    $('transformTitle').textContent = single ? 'Redigera field-värde' : 'Redigera valda field-värden';
+    $('transformSelectionInfo').textContent = rows.length + ' field-värden på ' + points + ' datapunkter. ' +
+      (single ? 'Ändringen skriver över värdet; andra fields på samma punkt påverkas inte.' : 'Alla valda field-värden får samma åtgärd. Datatypskontroll görs per värde i förhandsgranskningen.');
+    $('transformOperation').value = 'set';
+    $('transformOperand').value = single ? fmtValue(rows[0].value, rows[0].type) : '';
+    $('transformType').innerHTML = typeOptions(false, 'float');
+    if (single) {
+      $('transformType').value = rows[0].type || 'float';
+    } else {
+      const types = new Set(rows.map(function (r) { return r.type; }));
+      $('transformType').value = types.size === 1 ? rows[0].type : 'float';
+    }
+    updateTransformUi();
+    bootstrap.Modal.getOrCreateInstance($('transformModal')).show();
+  }
+
+  function bindTransformModal() {
+    if (!$('transformForm')) return;
+    $('transformOperation').addEventListener('change', function () { updateTransformUi(); });
+    $('transformForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!state.transformRows.length) return;
+      const operation = $('transformOperation').value;
+      const targetType = $('transformType').value;
+      const operand = $('transformOperand').value;
+      if (operation === 'convert' && !targetType) { notify('Välj datatyp att konvertera till.', 'warning'); return; }
+      if (operation === 'set' && !targetType) { notify('Välj datatyp för det nya värdet.', 'warning'); return; }
+      if (operation !== 'convert' && (operation !== 'set' || operand === '') && operand === '') {
+        // Empty string is a legitimate value for type string; only block arithmetic/other types.
+        if (!(operation === 'set' && targetType === 'string')) {
+          notify('Ange ett värde för åtgärden.', 'warning');
+          return;
+        }
+      }
+      const params = { operation: operation, operand: operand, target_type: targetType || '' };
+      bootstrap.Modal.getOrCreateInstance($('transformModal')).hide();
+      requestPreview({
+        connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
+        kind: 'transform', selection: selectionFromRows(state.transformRows), params: params
+      });
+    });
+  }
+
+  function bindPointModals() {
+    if (!$('timeForm')) return;
+    $('timeMode').addEventListener('change', function () {
+      const add = $('timeMode').value === 'add';
+      $('timeDeltaWrap').classList.toggle('d-none', !add);
+      $('timeFixedWrap').classList.toggle('d-none', add);
+    });
+    $('timeForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      const mode = $('timeMode').value;
+      let params;
+      if (mode === 'add') {
+        const delta = $('timeDelta').value.trim();
+        if (!/^-?\d+$/.test(delta)) { notify('Ange ett heltal antal sekunder.', 'warning'); return; }
+        params = { mode: 'add', delta_seconds: delta };
+      } else {
+        if (!$('timeNewTime').value) { notify('Ange en ny tid.', 'warning'); return; }
+        const d = new Date($('timeNewTime').value);
+        if (isNaN(d.getTime())) { notify('Ange en giltig tid.', 'warning'); return; }
+        params = { mode: 'set', new_time: d.toISOString() };
+      }
+      bootstrap.Modal.getOrCreateInstance($('timeModal')).hide();
+      requestPreview({
+        connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
+        kind: 'timestamp', selection: selectionFromRows(selectedRows()), params: params
+      });
+    });
+    $('measurementForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      const m = $('newMeasurementInput').value.trim();
+      if (!m) { notify('Ange en measurement.', 'warning'); return; }
+      bootstrap.Modal.getOrCreateInstance($('measurementModal')).hide();
+      requestPreview({
+        connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
+        kind: 'measurement', selection: selectionFromRows(selectedRows()), params: { new_measurement: m }
+      });
+    });
+    $('copyForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      const target = $('copyTargetBucket').value;
+      if (!target) { notify('Välj en mål-bucket.', 'warning'); return; }
+      const delta = $('copyDelta').value.trim() || '0';
+      if (!/^-?\d+$/.test(delta)) { notify('Tidsförskjutningen måste vara ett heltal sekunder.', 'warning'); return; }
+      bootstrap.Modal.getOrCreateInstance($('copyModal')).hide();
+      requestPreview({
+        connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
+        kind: 'copy', selection: selectionFromRows(selectedRows()),
+        params: { target_bucket: target, target_measurement: $('copyTargetMeasurement').value.trim(), delta_seconds: delta }
+      });
+    });
+  }
+
+  function openTimeModal() {
+    $('timeMode').value = 'add';
+    $('timeDeltaWrap').classList.remove('d-none');
+    $('timeFixedWrap').classList.add('d-none');
+    $('timeDelta').value = '3600';
+    $('timeNewTime').value = '';
+    bootstrap.Modal.getOrCreateInstance($('timeModal')).show();
+  }
+
+  function openMeasurementModal() {
+    $('newMeasurementInput').value = state.measurement || '';
+    bootstrap.Modal.getOrCreateInstance($('measurementModal')).show();
+  }
+
+  function openCopyModal() {
+    const sel = $('copyTargetBucket');
+    sel.innerHTML = state.buckets.map(function (b) { return '<option value="' + esc(b.name) + '">' + esc(b.name) + '</option>'; }).join('');
+    const other = state.buckets.find(function (b) { return b.name !== state.bucket; });
+    sel.value = other ? other.name : state.bucket;
+    $('copyTargetMeasurement').value = '';
+    $('copyDelta').value = '0';
+    bootstrap.Modal.getOrCreateInstance($('copyModal')).show();
+  }
+
+  function requestDeleteRows(rows) {
+    if (!rows.length) return;
+    requestPreview({
+      connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
+      kind: 'delete', selection: selectionFromRows(rows), params: {}
+    }, 'Skapar raderingsförhandsgranskning…');
+  }
+
+  function bindDataTableEvents() {
+    const tableEl = $('dataTable');
+    tableEl.addEventListener('click', function (ev) {
+      const btn = ev.target.closest('button[data-row-action]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.index);
+      const row = state.rows[idx];
+      if (!row) return;
+      if (btn.dataset.rowAction === 'edit') openTransform([row], true);
+      if (btn.dataset.rowAction === 'delete') requestDeleteRows([row]);
+    });
+    tableEl.addEventListener('change', function (ev) {
+      const cb = ev.target.closest('.row-select');
+      if (!cb) return;
+      const idx = Number(cb.dataset.index);
+      const row = state.rows[idx];
+      if (!row) return;
+      const key = rowKey(row);
+      if (cb.checked) state.selected.set(key, row); else state.selected.delete(key);
+      updateSelectionUi();
+    });
+    if ($('selectAllRows')) {
+      $('selectAllRows').addEventListener('change', function () {
+        if (this.checked) {
+          state.rows.forEach(function (r) { state.selected.set(rowKey(r), r); });
+        } else {
+          state.selected.clear();
+        }
+        if (state.table) state.table.rows().invalidate().draw(false);
+        updateSelectionUi();
+      });
+    }
+    if ($('bulkEditBtn')) {
+      $('bulkEditBtn').addEventListener('click', function () { openTransform(selectedRows(), false); });
+      $('bulkTimeBtn').addEventListener('click', openTimeModal);
+      $('bulkMeasurementBtn').addEventListener('click', openMeasurementModal);
+      $('bulkCopyBtn').addEventListener('click', openCopyModal);
+      $('bulkDeleteBtn').addEventListener('click', function () { requestDeleteRows(selectedRows()); });
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Import
+  // ---------------------------------------------------------------------
+
+  function bindImport() {
+    $('importPreviewBtn').addEventListener('click', async function () {
+      const fileInput = $('importFile');
+      const textarea = $('importText');
+      let data = textarea.value;
+      if (fileInput.files && fileInput.files[0]) {
+        const file = fileInput.files[0];
+        if (file.size > 5000000) { notify('Filen är större än 5 MB. Dela upp den i mindre filer.', 'danger'); return; }
+        data = await file.text();
+        if (textarea.value.trim()) {
+          if (!window.confirm('Både fil och inklistrad text finns. Använd filens innehåll?')) data = textarea.value;
+        }
+      }
+      if (!data.trim()) { notify('Välj en fil eller klistra in innehåll.', 'warning'); return; }
+      if (data.length > 5000000) { notify('Importen är större än 5 MB.', 'danger'); return; }
+      if (!state.bucket) { notify('Välj en bucket i Utforska först.', 'warning'); return; }
+      requestPreview({
+        connection_id: state.activeConnectionId, bucket: state.bucket, org: state.org,
+        kind: 'import', format: $('importFormat').value, data: data
+      }, 'Läser och validerar importen…');
+    });
+    $('importFile').addEventListener('change', function () {
+      const f = this.files && this.files[0];
+      if (f) {
+        $('importFormat').value = /\.json$/i.test(f.name) ? 'json' : 'csv';
+        $('importText').value = '';
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Admin: connections UI
+  // ---------------------------------------------------------------------
+
+  function renderConnectionsTable() {
+    if (!isAdmin || !$('connectionsBody')) return;
+    $('connectionsBody').innerHTML = state.connections.map(function (c) {
+      return '<tr>' +
+        '<td><strong>' + esc(c.name) + '</strong>' + (c.is_active ? ' <span class="badge text-bg-success">Aktiv</span>' : '') + '</td>' +
+        '<td class="small text-break">' + esc(c.url) + '</td>' +
+        '<td>' + esc(c.org) + '</td>' +
+        '<td>' + (c.is_active ? '<span class="text-success">Används</span>' : '<button class="btn btn-sm btn-outline-secondary" data-conn-action="activate" data-id="' + c.id + '" type="button">Aktivera</button>') + '</td>' +
+        '<td class="text-end text-nowrap">' +
+        '<button class="btn btn-sm btn-outline-primary" data-conn-action="edit" data-id="' + c.id + '" type="button">Redigera</button> ' +
+        '<button class="btn btn-sm btn-outline-danger" data-conn-action="delete" data-id="' + c.id + '" type="button">Ta bort</button></td></tr>';
+    }).join('') || '<tr><td colspan="5" class="text-body-secondary">Inga anslutningar är konfigurerade.</td></tr>';
+  }
+
+  function resetConnectionForm() {
+    $('connectionForm').reset();
+    $('connectionId').value = '';
+    $('connectionFormTitle').textContent = 'Ny anslutning';
+    $('connToken').required = true;
+    $('connTokenHint').textContent = 'Token sparas krypterat på servern och visas aldrig igen.';
+    $('connCancelBtn').classList.add('d-none');
+  }
+
+  function editConnection(id) {
+    const c = state.connections.find(function (x) { return x.id === id; });
+    if (!c) return;
+    $('connectionId').value = String(c.id);
+    $('connName').value = c.name;
+    $('connUrl').value = c.url;
+    $('connOrg').value = c.org;
+    $('connToken').value = '';
+    $('connToken').required = false;
+    $('connTokenHint').textContent = 'Lämna token tom för att behålla den sparade token. Den visas aldrig i klartext.';
+    $('connectionFormTitle').textContent = 'Redigera anslutning';
+    $('connCancelBtn').classList.remove('d-none');
+    $('connName').focus();
+  }
+
+  function connectionFormPayload() {
+    const payload = {
+      name: $('connName').value.trim(),
+      url: $('connUrl').value.trim(),
+      org: $('connOrg').value.trim(),
+      token: $('connToken').value
+    };
+    if ($('connectionId').value) payload.id = Number($('connectionId').value);
+    return payload;
+  }
+
+  function bindConnectionUi() {
+    if (!isAdmin || !$('connectionForm')) return;
+    $('connectionForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const payload = connectionFormPayload();
+      try {
+        const res = await withBusy(function () { return api('connections.save', payload, 'POST'); }, 'Sparar anslutningen…');
+        await refreshConnections();
+        if (res.id) await loadOrganizations().then(function () { return loadBuckets(); });
+        resetConnectionForm();
+        notify('Anslutningen sparades. InfluxDB-token är krypterad och exponeras inte i klienten.', 'success');
+      } catch (e) { showError(e); }
+    });
+    $('connTestBtn').addEventListener('click', async function () {
+      const payload = connectionFormPayload();
+      // Native required validation only applies on submit; check fields needed for a test.
+      if (!payload.url || !payload.org || (!payload.token && !payload.id)) {
+        notify('Fyll i URL, organisation och token (eller redigera en befintlig anslutning) för att testa.', 'warning');
+        return;
+      }
+      try {
+        const res = await withBusy(function () { return api('connections.test', payload, 'POST'); }, 'Testar anslutningen…');
+        notify(res.message || 'Anslutningen fungerar.', 'success');
+      } catch (e) { showError(e); }
+    });
+    $('connCancelBtn').addEventListener('click', resetConnectionForm);
+    $('connectionsBody').addEventListener('click', async function (ev) {
+      const btn = ev.target.closest('button[data-conn-action]');
+      if (!btn) return;
+      const id = Number(btn.dataset.id);
+      const action = btn.dataset.connAction;
+      if (action === 'edit') { editConnection(id); return; }
+      if (action === 'activate') {
+        try {
+          await withBusy(function () { return activateConnection(id); }, 'Byter anslutning…');
+          $('connectionSelect').value = String(id);
+        } catch (e) { showError(e); }
+        return;
+      }
+      if (action === 'delete') {
+        const c = state.connections.find(function (x) { return x.id === id; });
+        if (!c) return;
+        if (!window.confirm('Ta bort anslutningen "' + c.name + '"? API-token raderas från databasen och kan inte återställas utan backup.')) return;
+        try {
+          await withBusy(function () { return api('connections.delete', { id: id }, 'POST'); }, 'Tar bort anslutningen…');
+          await refreshConnections();
+          if (state.connections.length) await loadOrganizations().then(function () { return loadBuckets(); });
+          if ($('connectionId').value === String(id)) resetConnectionForm();
+          notify('Anslutningen togs bort.', 'success');
+        } catch (e) { showError(e); }
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Admin: users UI
+  // ---------------------------------------------------------------------
+
+  function renderUsers() {
+    if (!isAdmin || !$('usersBody')) return;
+    $('usersBody').innerHTML = state.users.map(function (u) {
+      return '<tr>' +
+        '<td><strong>' + esc(u.username) + '</strong>' + (u.id === currentUserId ? ' <span class="badge text-bg-secondary">du</span>' : '') + '</td>' +
+        '<td><span class="badge text-bg-primary">' + esc(u.role) + '</span></td>' +
+        '<td class="small">' + esc(fmtTime(u.created_at)) + '</td>' +
+        '<td class="small">' + esc(u.last_login_at ? fmtTime(u.last_login_at) : '–') + '</td>' +
+        '<td class="text-end text-nowrap"><button class="btn btn-sm btn-outline-primary" data-user-action="edit" data-id="' + u.id + '" type="button">Redigera</button> ' +
+        (u.id === currentUserId ? '' : '<button class="btn btn-sm btn-outline-danger" data-user-action="delete" data-id="' + u.id + '" type="button">Ta bort</button>') +
+        '</td></tr>';
+    }).join('');
+  }
+
+  async function loadUsers() {
+    const j = await api('users');
+    state.users = j.users || [];
+    renderUsers();
+  }
+
+  function openUserModal(user) {
+    $('userForm').reset();
+    $('userId').value = user ? String(user.id) : '';
+    $('userUsername').value = user ? user.username : '';
+    $('userUsername').disabled = !!user;
+    $('userRole').value = user ? user.role : 'viewer';
+    $('userPassword').value = '';
+    $('userPassword').required = !user;
+    $('userPasswordHint').textContent = user ? 'Lämna tomt för att behålla nuvarande lösenord. Minst 10 tecken vid byte.' : 'Minst 10 tecken.';
+    $('userModalTitle').textContent = user ? 'Redigera användare' : 'Ny användare';
+    bootstrap.Modal.getOrCreateInstance($('userModal')).show();
+  }
+
+  function bindUserUi() {
+    if (!isAdmin || !$('userForm')) return;
+    $('newUserBtn').addEventListener('click', function () { openUserModal(null); });
+    $('userForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const id = $('userId').value;
+      const password = $('userPassword').value;
+      if (!id && password.length < 10) { notify('Lösenordet måste vara minst 10 tecken.', 'warning'); return; }
+      if (id && password && password.length < 10) { notify('Lösenordet måste vara minst 10 tecken.', 'warning'); return; }
+      const payload = { role: $('userRole').value };
+      if (password) payload.password = password;
+      try {
+        if (id) {
+          payload.id = Number(id);
+          await withBusy(function () { return api('users.update', payload, 'POST'); }, 'Uppdaterar användaren…');
+        } else {
+          payload.username = $('userUsername').value.trim();
+          await withBusy(function () { return api('users.create', payload, 'POST'); }, 'Skapar användaren…');
+        }
+        bootstrap.Modal.getOrCreateInstance($('userModal')).hide();
+        await loadUsers();
+        notify('Användaren sparades.', 'success');
+        if (id && Number(id) === currentUserId) setTimeout(function () { window.location.reload(); }, 600);
+      } catch (e) { showError(e); }
+    });
+    $('usersBody').addEventListener('click', async function (ev) {
+      const btn = ev.target.closest('button[data-user-action]');
+      if (!btn) return;
+      const id = Number(btn.dataset.id);
+      const user = state.users.find(function (u) { return u.id === id; });
+      if (!user) return;
+      if (btn.dataset.userAction === 'edit') { openUserModal(user); return; }
+      if (btn.dataset.userAction === 'delete') {
+        if (!window.confirm('Ta bort användaren "' + user.username + '"? Sessioner och inställningar för användaren raderas.')) return;
+        try {
+          await withBusy(function () { return api('users.delete', { id: id }, 'POST'); }, 'Tar bort användaren…');
+          await loadUsers();
+          notify('Användaren togs bort.', 'success');
+        } catch (e) { showError(e); }
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Admin: backup and audit
+  // ---------------------------------------------------------------------
+
+  function bindBackupUi() {
+    if (!isAdmin || !$('backupExportBtn')) return;
+    $('backupExportBtn').addEventListener('click', async function () {
+      const pass = $('backupPassphrase').value;
+      if (pass.length < 10) { notify('Lösenfrasen måste vara minst 10 tecken.', 'warning'); return; }
+      try {
+        const res = await withBusy(function () { return postForBlob('backup.export', { passphrase: pass }); }, 'Krypterar backupen…');
+        saveBlob(res.blob, res.filename || 'influxdb-manager-config.backup.json');
+        $('backupPassphrase').value = '';
+        notify('Den krypterade konfigurationsbackupen laddades ner. Förvara lösenfrasen separat.', 'success');
+      } catch (e) { showError(e); }
+    });
+    $('sqliteBackupBtn').addEventListener('click', async function () {
+      if (!window.confirm('SQLite-backupen innehåller lösenordshashar och krypterade tokens. Förvara filen säkert. Fortsätta?')) return;
+      try {
+        const res = await withBusy(function () { return postForBlob('backup.sqlite', {}); }, 'Skapar SQLite-ögonblicksbild…');
+        saveBlob(res.blob, res.filename || 'influxdb-manager.sqlite');
+        notify('SQLite-backupen laddades ner.', 'success');
+      } catch (e) { showError(e); }
+    });
+    function updateRestoreButton() {
+      $('restoreBtn').disabled = !($('restoreConfirm').checked && $('restoreFile').files.length && $('restorePassphrase').value.length > 0);
+    }
+    ['change', 'input'].forEach(function (evt) {
+      $('restoreConfirm').addEventListener(evt, updateRestoreButton);
+      $('restoreFile').addEventListener(evt, updateRestoreButton);
+      $('restorePassphrase').addEventListener(evt, updateRestoreButton);
+    });
+    $('restoreBtn').addEventListener('click', async function () {
+      const file = $('restoreFile').files[0];
+      if (!file) return;
+      if (!window.confirm('Återställningen ersätter nuvarande användare, anslutningar och inställningar. Fortsätta?')) return;
+      let backup;
+      try { backup = await file.text(); } catch (e) { showError(e); return; }
+      try {
+        const res = await withBusy(function () {
+          return api('backup.restore', { backup: backup, passphrase: $('restorePassphrase').value }, 'POST');
+        }, 'Återställer konfigurationen…');
+        window.alert(res.message || 'Återställt. Logga in igen.');
+        window.location.reload();
+      } catch (e) { showError(e); }
+    });
+  }
+
+  async function loadAudit() {
+    const j = await api('audit', { limit: 150, offset: 0 });
+    $('auditTotal').textContent = '(' + j.total + ' händelser, visar senaste ' + (j.items || []).length + ')';
+    $('auditBody').innerHTML = (j.items || []).map(function (a) {
+      return '<tr><td class="text-nowrap">' + esc(fmtTime(a.created_at)) + '</td><td>' + esc(a.username || '–') +
+        '</td><td><code>' + esc(a.action) + '</code></td><td><code>' + esc(JSON.stringify(a.details || {})) + '</code></td><td>' + esc(a.ip || '') + '</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="text-body-secondary">Ingen aktivitet loggad ännu.</td></tr>';
+    state.auditLoaded = true;
+  }
+
+  // ---------------------------------------------------------------------
+  // Account, logout, binding everything
+  // ---------------------------------------------------------------------
+
+  function bindAccountAndSession() {
+    $('logoutBtn').addEventListener('click', async function () {
+      try {
+        await api('logout', {}, 'POST');
+        window.location.reload();
+      } catch (e) { showError(e); }
+    });
+    if ($('passwordForm')) {
+      $('passwordForm').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        const current = $('currentPassword').value;
+        const next = $('newPassword').value;
+        const confirm = $('confirmPassword').value;
+        if (next !== confirm) { notify('De nya lösenorden matchar inte.', 'warning'); return; }
+        if (next.length < 10) { notify('Det nya lösenordet måste vara minst 10 tecken.', 'warning'); return; }
+        try {
+          const res = await withBusy(function () {
+            return api('password.change', { current_password: current, new_password: next }, 'POST');
+          }, 'Byter lösenord…');
+          csrf = res.csrf || csrf;
+          const title = document.querySelector('meta[name="csrf-token"]');
+          if (title) title.content = csrf;
+          $('passwordForm').reset();
+          notify(res.message || 'Lösenordet har ändrats.', 'success');
+        } catch (e) { showError(e); }
+      });
+    }
+  }
+
+  function bindFilters() {
+    $('addTagFilter').addEventListener('click', addTagFilterRow);
+    $('loadDataBtn').addEventListener('click', loadData);
+    $('resetFiltersBtn').addEventListener('click', async function () {
+      $('valueFilter').value = '';
+      $('lookbackSelect').value = '-30d';
+      $('limitSelect').value = '500';
+      setDefaultTimes();
+      clearTagFilters();
+      try {
+        await withBusy(async function () {
+          await loadMeasurements();
+        }, 'Uppdaterar…');
+      } catch (e) { showError(e); }
+    });
+    $('bucketSelect').addEventListener('change', async function () {
+      state.bucket = this.value || null;
+      $('importBucketLabel').textContent = state.bucket || '–';
+      state.measurement = null;
+      state.rows = [];
+      state.selected.clear();
+      destroyChart();
+      if (state.table) state.table.clear().draw();
+      updateSelectionUi();
+      try { await withBusy(loadMeasurements, 'Hämtar measurements…'); } catch (e) { showError(e); }
+    });
+    $('measurementSelect').addEventListener('change', async function () {
+      state.measurement = this.value || null;
+      clearTagFilters();
+      state.selected.clear();
+      state.rows = [];
+      if (state.table) state.table.clear().draw();
+      updateSelectionUi();
+      destroyChart();
+      try { await withBusy(async function () { await loadFieldsAndTags(); await loadData(); }, 'Hämtar fields och data…'); } catch (e) { showError(e); }
+    });
+    $('fieldSelect').addEventListener('change', function () { if (state.measurement) loadData(); });
+    $('limitSelect').addEventListener('change', function () { if (state.measurement) loadData(); });
+    $('lookbackSelect').addEventListener('change', async function () {
+      try { await withBusy(loadMeasurements, 'Uppdaterar metadata…'); } catch (e) { showError(e); }
+    });
+    $('chartResolution').addEventListener('change', buildChart);
+    $('chartNormalize').addEventListener('change', buildChart);
+    $('connectionSelect').addEventListener('change', function () { onConnectionSelectChanged().catch(showError); });
+    $('orgSelect').addEventListener('change', function () { onOrganizationChanged().catch(showError); });
+    $('exportCsvBtn').addEventListener('click', function () { startExport('csv'); });
+    $('exportJsonBtn').addEventListener('click', function () { startExport('json'); });
+  }
+
+  function startExport(format) {
+    let params;
+    try { params = currentFilters(false); } catch (e) { showError(e); return; }
+    params.format = format;
+    const q = new URLSearchParams();
+    Object.entries(params).forEach(function (entry) {
+      if (entry[1] !== undefined && entry[1] !== null && entry[1] !== '') q.append(entry[0], String(entry[1]));
+    });
+    window.location.href = 'api.php?action=export&' + q.toString();
+    notify('Exporten laddas ner. Den är begränsad till serverns maxgräns – minska tidsintervallet för fullständig export av stora data.', 'info', 7000);
+  }
+
+  function bindTabs() {
+    document.querySelectorAll('#mainTabs [data-section]').forEach(function (btn) {
+      btn.addEventListener('click', function () { showSection(btn.dataset.section); });
+    });
+  }
+
+  async function boot() {
+    setDefaultTimes();
+    updateAccountInfo();
+    bindTheme();
+    bindTabs();
+    bindFilters();
+    bindDataTableEvents();
+    bindTransformModal();
+    bindPointModals();
+    bindPreviewModal();
+    bindImport();
+    bindConnectionUi();
+    bindUserUi();
+    bindBackupUi();
+    bindAccountAndSession();
+    if ($('auditRefreshBtn')) $('auditRefreshBtn').addEventListener('click', function () { loadAudit().catch(showError); });
+    initTable();
+
+    await withBusy(async function () {
+      try {
+        const hasConnections = await refreshConnections();
+        if (hasConnections) {
+          await loadOrganizations();
+          await loadBuckets();
+        }
+      } catch (e) {
+        showError(e);
+      }
+    }, 'Laddar applikationen…');
+
+    const hash = (window.location.hash || '').replace('#', '');
+    if (hash && document.querySelector('#mainTabs [data-section="' + hash.replace(/[^a-z-]/g, '') + '"]')) {
+      showSection(hash.replace(/[^a-z-]/g, ''));
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { boot().catch(showError); });
+  } else {
+    boot().catch(showError);
+  }
+})();
